@@ -956,3 +956,7 @@ card.points_from_form101 (עטיפה): ללא נתוני משפחה = בסיס; 
 - רשות המסים: קריאת הוראת ביצוע 9/2026 וחוזר 04/2026 נכשלה שוב (PROVENANCE_REQUIRED, אין הרשאה לקרוא gov.il). נשאר ידני.
 - שוק ההון: חיפוש עובדים זרים החזיר קובץ רשמי שלא נקרא: https://www.gov.il/BlobFolder/dynamiccollectorresultitem/regulation-legislation310/he/Regulation-2026-8-2-P.pdf ; הקובץ circular2026.pdf הוא של מינהל עובדים זרים, לא של רשות שוק ההון. לא נקרא (חסימת הרשאה).
 - נסיעות: לא נבדק מחדש.
+
+## סבב חיפוש 29.11.2026 (חמישי, ללא שינוי קוד)
+- 12 ימי חופשה: נבדקו קבצים חדשים: fs.knesset.gov.il/20/law/20_ls2_320659.pdf (נספח כ/613-א', הצעת חוק חלוקת חיסכון פנסיוני - לא חופשה); fs.knesset.gov.il/20/law/20_ls1_313712.pdf (הצעות חוק הממשלה 951, 31.8.2015; נקראו רק עמ' 1352-1364, אין חופשה; השאר לא נקרא). פרוטוקול ועדה https://production.oknesset.org/pipelines/data/committees/download_document_committee_session/files/87/3/0/309483.DOC - קובץ DOC בינארי, לא נקרא (הכלי החזיר "[binary data]", הורדה מהשרת חסומה). נשאר "משני"/ידני.
+- נסיעות, שוק ההון, רשות המסים: לא נבדקו מחדש (קריאת gov.il חסומה).
