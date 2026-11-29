@@ -944,3 +944,9 @@ card.points_from_form101 (עטיפה): ללא נתוני משפחה = בסיס; 
 - נסיעות: דף gov.il/he/pages/travel-allowance נחסם לקריאה (client_error). נמצא בילקוט 14863 (18.8.2026) צו הבראה 2026 (451.50 ש"ח ליום, הסכם 7011/2026) - לא נסיעות, ולא נקרא מילה במילה על ידי; רמז בלבד, לבדיקה בנפרד: https://www.gov.il/BlobFolder/dynamiccollectorresultitem/order14863/he/workers-rights_order14863.pdf . 22.60 נשארת.
 - רשות המסים (חריגים): נמצאו קבצים רשמיים שלא נקראו עדיין: חוזר 04/2026 https://www.gov.il/BlobFolder/policy/professional-directives-180226-1/he/IncomeTax_professional-directives-180226-1.pdf , הוראת ביצוע 9/2026 https://www.gov.il/BlobFolder/policy/inst-09-2026/he/IncomeTax_inst-09-2026.pdf , לוח ניכויים 2026 https://www.gov.il/BlobFolder/generalpage/income-tax-monthly-deductions-booklet/he/generalInformation_income-tax-monthly-deductions-booklet_monthly-deductions-booklet-2026.pdf . לבדוק בסבב הבא.
 - שוק ההון: לא נבדק מחדש (חוזרים 05/09-2026 הם של רשות האוכלוסין, ראו למעלה).
+
+## סבב חיפוש 29.11.2026 (שלישי, ללא שינוי קוד)
+- רשות המסים: שלושת הקבצים (חוזר 04/2026, הוראת ביצוע 9/2026, לוח ניכויים 2026 - הקישורים בסבב הקודם) לא נקראו: בקשת ההרשאה לקריאת gov.il לא נענתה (PROVENANCE_REQUIRED). נשאר ידני; לנסות שוב בסבב הבא.
+- 12 ימי חופשה: חיפוש נוסף (extended) בדומיינים רשמיים החזיר רק את חוק 1951, מרכז המחקר של הכנסת (משני) וחוברות לא קשורות. הצעות חוק 613 לא נמצאה. נשאר "משני"/ידני.
+- נסיעות: חיפוש ב-gov.il לא החזיר צו נסיעות מאוחר (רק צו הבראה 14863, ילקוט 14498 לא נקרא ולא קשור לפי הכותרת). 22.60 נשארת.
+- שוק ההון: לא נבדק מחדש.
