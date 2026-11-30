@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>חשבות בקליק | מערכת שכר לחשבות שכר עצמאיות</title>
+<meta name="description" content="מערכת שכר לחשבת שכר עצמאית: חישוב שאפשר לבדוק, מקור רשמי לכל נתון, הקמה מאקסל וייצוא להנהלת חשבונות. את מאשרת ומעבירה בעצמך.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#14263a;background:#f7f5ef;line-height:1.6}
+a{color:#0d5c63}main,header,footer{max-width:1100px;margin:0 auto;padding:0 24px}
+header{display:flex;justify-content:space-between;align-items:center;padding-top:20px;padding-bottom:20px}
+.brand{font-weight:800;font-size:22px;color:#0d5c63}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.2;margin:0 0 16px}h2{font-size:28px;margin:0 0 16px}
+.lead{font-size:19px;color:#33475b;max-width:760px}
+.btn{display:inline-block;background:#0d5c63;color:#fff;border:0;border-radius:8px;padding:14px 28px;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer;min-height:44px}
+.btn:hover{background:#08403f}
+section{padding:40px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+.card{background:#fff;border:1px solid #d9d4c5;border-radius:12px;padding:22px}.card h3{margin:0 0 8px;font-size:21px}
+form{background:#fff;border:1px solid #d9d4c5;border-radius:12px;padding:24px;max-width:520px;display:flex;flex-direction:column;gap:14px}
+label{display:flex;flex-direction:column;gap:6px;font-weight:600}input[type=text],input[type=email],input[type=tel]{font-size:17px;padding:12px;border:1px solid #8a97a5;border-radius:8px;min-height:44px}
+.chk{flex-direction:row;align-items:flex-start;gap:10px;font-weight:400}.chk input{width:22px;height:22px;margin-top:4px}
+.msg{padding:12px;border-radius:8px}.ok{background:#e3f3e8}.err{background:#fbe6e3}
+footer{padding-top:24px;padding-bottom:40px;color:#4a5d70;font-size:14px}
+:focus-visible{outline:3px solid #0d5c63;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><span class="brand">חשבות בקליק</span><a class="btn" href="#join">להצטרפות לפיילוט</a></header>
+<main>
+<section>
+<h1>את בודקת, מאשרת ומעבירה. את החישוב והמקורות אנחנו מסדרים.</h1>
+<p class="lead">מערכת שכר שנבנתה לחשבת שכר שעובדת לבד עם כמה לקוחות. ליד כל סכום בתלוש מופיע הסבר ומקור רשמי, כדי שתוכלי לבדוק ולאשר בלי לחפש בחוקים.</p>
+<p><a class="btn" href="#join">אני רוצה להצטרף לפיילוט</a></p>
+<p>גרסת פיילוט. בשלב הזה עובדים עם נתוני דמה או עם לקוח אחד שלך, ובחינם.</p>
+</section>
+<section aria-labelledby="h-what">
+<h2 id="h-what">מה את מקבלת</h2>
+<div class="grid">
+<div class="card"><h3>חישוב שאפשר לבדוק</h3><p>מס הכנסה, ביטוח לאומי ובריאות לפי גיל וסוג עובד, בדיוק לאגורה. מה שהמערכת לא יכולה להכריע מסומן "נדרש טיפול ידני" ולא מנוחש.</p></div>
+<div class="card"><h3>הקמה מהירה מאקסל</h3><p>מעלים קובץ עובדים וטופס 101 ורואים מה המערכת הבינה מכל שורה לפני שמשהו נשמר.</p></div>
+<div class="card"><h3>ייצוא להנהלת חשבונות</h3><p>פקודת יומן מאוזנת לכל חודש, עם מיפוי חשבונות שאת קובעת לכל לקוח, בקובץ אקסל או CSV.</p></div>
+</div>
+</section>
+<section>
+<h2>אנחנו לא מעבירים שום דבר בשבילך</h2>
+<p class="lead">המערכת לא שולחת דיווחים לרשויות. את מאשרת כל תלוש ומעבירה בעצמך, כך שהאחריות והשליטה נשארות אצלך.</p>
+</section>
+<section id="join" aria-labelledby="h-join">
+<h2 id="h-join">מצטרפות לפיילוט</h2>
+<p class="lead">אנחנו מחפשים כמה חשבות שכר עצמאיות. את מקבלת גישה חינם, ובתמורה מספרת לנו מה עבד ומה חסר.</p>
+<form id="f" novalidate>
+<label>שם<input type="text" name="name" autocomplete="name" maxlength="120"></label>
+<label>אימייל (חובה)<input type="email" name="email" autocomplete="email" required maxlength="200"></label>
+<label>טלפון (לא חובה)<input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>
+<label class="chk"><input type="checkbox" name="consent" required><span>אני מסכימה שיפנו אליי בנוגע לפיילוט. פרטים נוספים ב<a href="/privacy">מדיניות הפרטיות</a>.</span></label>
+<button class="btn" type="submit">שליחה</button>
+<div id="out" role="status" aria-live="polite"></div>
+</form>
+</section>
+</main>
+<footer>
+<p><a href="/privacy">מדיניות פרטיות</a> · <a href="/terms">תנאי שימוש</a></p>
+<p>המערכת מחשבת לפי הנחיות רשמיות ואינה תחליף לשיקול דעת מקצועי של חשבת השכר או רואה החשבון.</p>
+</footer>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search), utm={};
+  ["utm_source","utm_medium","utm_campaign"].forEach(function(k){var v=q.get(k);if(v)utm[k]=v.slice(0,100);});
+  var f=document.getElementById("f"), out=document.getElementById("out");
+  f.addEventListener("submit",function(e){
+    e.preventDefault(); out.className=""; out.textContent="";
+    var d=new FormData(f), email=(d.get("email")||"").trim();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){out.className="msg err";out.textContent="נא להזין אימייל תקין";return;}
+    if(!d.get("consent")){out.className="msg err";out.textContent="נדרשת הסכמה לקבלת פנייה";return;}
+    var body=Object.assign({email:email,name:d.get("name")||null,phone:d.get("phone")||null,consent:true},utm);
+    fetch("/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+      .then(function(r){if(!r.ok)throw 0;out.className="msg ok";out.textContent="תודה. נחזור אלייך בקרוב.";f.reset();})
+      .catch(function(){out.className="msg err";out.textContent="משהו השתבש. אפשר לנסות שוב בעוד רגע.";});
+  });
+})();
+</script>
+</body>
+</html>

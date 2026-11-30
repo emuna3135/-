@@ -27,6 +27,7 @@ import sources_catalog
 import accounting_export
 import eligibility
 import import_preview
+import plans
 import employee_import
 import authpolicy
 import proposals
@@ -94,6 +95,32 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     password_hash = Column(String, nullable=False)
     full_name = Column(String, nullable=False)
+
+
+class Subscription(Base):
+    """מסלול ותקופת ניסיון לכל משתמש. אין כאן גבייה; paid_until יעודכן ידנית עד שיחובר ספק סליקה."""
+    __tablename__ = "subscriptions"
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    plan = Column(String, nullable=False, default="pilot")
+    started_at = Column(DateTime, default=datetime.datetime.utcnow)
+    paid_until = Column(DateTime)
+    utm_source = Column(String(100))
+    utm_medium = Column(String(100))
+    utm_campaign = Column(String(100))
+
+
+class Lead(Base):
+    """פנייה מדף הנחיתה. נשמרת רק עם הסכמה מפורשת לקבלת פנייה."""
+    __tablename__ = "leads"
+    id = Column(String, primary_key=True, default=new_id)
+    email = Column(String(200), index=True, nullable=False)
+    name = Column(String(120))
+    phone = Column(String(40))
+    consent_at = Column(DateTime, nullable=False)
+    utm_source = Column(String(100))
+    utm_medium = Column(String(100))
+    utm_campaign = Column(String(100))
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
 class Company(Base):
@@ -716,6 +743,19 @@ class RegisterIn(BaseModel):
     email: str = Field(..., min_length=5)
     password: str = Field(..., min_length=10)
     full_name: str
+    utm_source: Optional[str] = Field(None, max_length=100)
+    utm_medium: Optional[str] = Field(None, max_length=100)
+    utm_campaign: Optional[str] = Field(None, max_length=100)
+
+
+class LeadIn(BaseModel):
+    email: str = Field(..., min_length=5, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    name: Optional[str] = Field(None, max_length=120)
+    phone: Optional[str] = Field(None, max_length=40)
+    consent: bool
+    utm_source: Optional[str] = Field(None, max_length=100)
+    utm_medium: Optional[str] = Field(None, max_length=100)
+    utm_campaign: Optional[str] = Field(None, max_length=100)
 
 
 class LoginIn(BaseModel):
@@ -760,6 +800,69 @@ def root():
     return {"status": "online", "service": "AI Payroll API"}
 
 
+_PUBLIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public")
+
+
+def _public_page(name: str):
+    path = os.path.join(_PUBLIC_DIR, name)
+    if not os.path.exists(path):
+        raise HTTPException(404, "העמוד לא נמצא")
+    with open(path, "rb") as f:
+        return Response(f.read(), media_type="text/html; charset=utf-8")
+
+
+@app.get("/landing")
+def landing_page():
+    return _public_page("landing.html")
+
+
+@app.get("/privacy")
+def privacy_page():
+    return _public_page("privacy.html")
+
+
+@app.get("/terms")
+def terms_page():
+    return _public_page("terms.html")
+
+
+@app.post("/leads")
+def create_lead(body: LeadIn, request: Request, db: Session = Depends(get_db)):
+    rate_limit(request, "leads", 5)
+    if not body.consent:
+        raise HTTPException(422, "נדרשת הסכמה לקבלת פנייה")
+    email = body.email.strip().lower()
+    if not db.query(Lead).filter(Lead.email == email).first():
+        db.add(Lead(email=email, name=body.name, phone=body.phone, consent_at=datetime.datetime.utcnow(),
+                    utm_source=body.utm_source, utm_medium=body.utm_medium, utm_campaign=body.utm_campaign))
+        db.commit()
+    return {"ok": True}      # אותה תשובה גם אם כבר קיים, כדי לא לחשוף מי רשום
+
+
+@app.get("/admin/leads")
+def admin_leads(request: Request, db: Session = Depends(get_db)):
+    """רשימת לידים לבעלת המערכת. כבוי עד שמוגדר ADMIN_TOKEN בסביבה."""
+    import hmac
+    token = os.getenv("ADMIN_TOKEN", "")
+    if not token:
+        raise HTTPException(404, "לא נמצא")
+    if not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token):
+        raise HTTPException(403, "אין הרשאה")
+    rows = db.query(Lead).order_by(Lead.created_at.desc()).limit(500).all()
+    return [{"email": r.email, "name": r.name, "phone": r.phone, "source": r.utm_source, "medium": r.utm_medium,
+             "campaign": r.utm_campaign, "created_at": r.created_at.isoformat()} for r in rows]
+
+
+@app.get("/me/subscription")
+def my_subscription(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    sub = db.get(Subscription, user.id)
+    if not sub:
+        return {"plan": "pilot", "status": "active", "label": plans.PLANS["pilot"]["label"]}
+    st = plans.status(sub.plan, sub.started_at.date(), datetime.date.today(), sub.paid_until.date() if sub.paid_until else None)
+    return {"plan": sub.plan, "label": plans.PLANS[sub.plan]["label"], "status": st,
+            "trial_ends": plans.trial_end(sub.started_at.date()).isoformat()}
+
+
 @app.get("/params-status")
 def params_status_endpoint():
     """סטטוס חלק הפרמטרים המשתנים לפי שנה (מעודכן ל-2026 / דרושה התערבות ידנית)."""
@@ -792,6 +895,9 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     db.add(user)
     db.flush()
     db.add(UserSecurity(user_id=user.id, password_changed_at=datetime.datetime.utcnow(), token_version=0))
+    plan = os.getenv("DEFAULT_PLAN", "pilot")
+    db.add(Subscription(user_id=user.id, plan=plan if plan in plans.PLANS else "pilot",
+                        utm_source=body.utm_source, utm_medium=body.utm_medium, utm_campaign=body.utm_campaign))
     audit(db, user.id, None, "register")
     db.commit()
     scope = "enroll" if authpolicy.needs_2fa_enrollment(REQUIRE_2FA, False) else "full"
@@ -1287,6 +1393,14 @@ def create_employee(company_id: str, body: EmployeeIn, user: User = Depends(curr
     h = emp_key(company_id, body.id_number)
     if db.query(Employee).filter(Employee.company_id == company_id, Employee.id_hash == h).first():
         raise HTTPException(409, "עובד עם ת.ז הזו כבר קיים במשרד")
+    owner = db.query(Membership).filter(Membership.company_id == company_id, Membership.role == "owner").first()
+    sub = db.get(Subscription, owner.user_id) if owner else None
+    if sub:
+        n = (db.query(Employee).join(Membership, Membership.company_id == Employee.company_id)
+             .filter(Membership.user_id == owner.user_id, Membership.role == "owner").count())
+        ok, why = plans.can_add_employee(sub.plan, n)
+        if not ok:
+            raise HTTPException(402, why)
     data = body.model_dump(mode="json")
     emp = Employee(company_id=company_id, id_hash=h, payload_enc=seal(db, company_id, data))
     db.add(emp)
