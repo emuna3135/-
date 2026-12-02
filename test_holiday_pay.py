@@ -20,9 +20,9 @@ class TestHolidayPay(unittest.TestCase):
     def test_unknown_absence_manual(self):
         self.assertIsNone(h.holiday_pay(300, 12, None)["value"])
 
-    def test_work_on_holiday_250(self):
+    def test_work_on_holiday_150(self):
         r = h.holiday_pay(300, 12, False, worked_on_holiday=True, hours_worked=8, avg_hourly_wage=35)
-        self.assertEqual(r["value"], D("700.00"))
+        self.assertEqual(r["value"], D("420.00"))
 
     def test_work_on_holiday_missing_inputs(self):
         self.assertIsNone(h.holiday_pay(300, 12, False, worked_on_holiday=True)["value"])
