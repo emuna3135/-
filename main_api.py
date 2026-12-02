@@ -1290,6 +1290,8 @@ class LoanBenefitIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
     principal: Optional[float] = Field(None, ge=0, le=100_000_000)
     cpi_linked: bool = False
+    controlling_owner: bool = False
+    cpi_annual: Optional[float] = Field(None, ge=-0.5, le=5)
 
 
 class HolidayPayIn(BaseModel):
@@ -1368,7 +1370,8 @@ def _jsonable(r):
 def loan_benefit_calc(body: LoanBenefitIn, user: User = Depends(current_user)):
     try:
         return _jsonable(loan_benefit.imputed_interest_monthly(
-            body.balance, body.agreed_rate, body.year, body.principal, body.cpi_linked))
+            body.balance, body.agreed_rate, body.year, body.principal, body.cpi_linked,
+            body.controlling_owner, body.cpi_annual))
     except ValueError as e:
         raise HTTPException(422, str(e))
 

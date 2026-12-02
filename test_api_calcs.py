@@ -23,7 +23,7 @@ class TestCalcEndpoints(unittest.TestCase):
         main_api.app.dependency_overrides.clear()
 
     def test_loan(self):
-        r = self.c.post("/loan-benefit/calc", json={"balance": 100000, "agreed_rate": 0, "year": 2026})
+        r = self.c.post("/loan-benefit/calc", json={"balance": 100000, "agreed_rate": 0, "year": 2026, "cpi_linked": True})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["value"], 544.17)
 
