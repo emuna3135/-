@@ -26,7 +26,8 @@ def full_months_of_service(start, end):
 def settlement(*, start_date, end_date, ended_by, severance_components, section14=False,
                unused_vacation_days=None, vacation_day_value=None,
                notice_days_unworked=None, notice_day_value=None, pay_type="monthly",
-               min_wage_monthly=None, job_scope=None, quarter_wage=None, section14_terms=None):
+               min_wage_monthly=None, job_scope=None, quarter_wage=None, section14_terms=None,
+               order_rates=False, prior_arrangement=False):
     """
     ended_by: "dismissed" | "resigned".
     section14: האם יש הסדר סעיף 14 (תשלומי המעסיק לקרן במקום פיצויים). אם כן הפיצויים משולמים מהקרן, והמעסיק חב רק
@@ -61,8 +62,18 @@ def settlement(*, start_date, end_date, ended_by, severance_components, section1
             top_up = r2(D(str(full["value"])) * (1 - rep["value"] * cov))
             st = rep["status"] if full["status"] == rep["status"] else MANUAL
             items["severance"] = item(top_up, st, f"השלמת מעסיק אחרי סעיף 14: פיצויים מלאים {full['value']} x (1 - {rep['value']} x {cov}); " + rep["note"])
+    elif section14 and order_rates and wage["value"] is not None:
+        full = lr.severance_pay(wage["value"], months, pay_type, min_wage_monthly, job_scope)
+        if full["value"] is None:
+            items["severance"] = item(None, MANUAL, "פיצויים: " + full["note"])
+        else:
+            frac = order_covered_fraction(start_date, end_date, prior_arrangement)
+            top_up = r2(D(str(full["value"])) * (1 - frac))
+            st = full["status"] if full["status"] == lr._status("mandatory_pension_order") else MANUAL
+            items["severance"] = item(top_up, st, f"השלמת מעסיק לפי שיעורי המינימום של הצו לפי שנים: פיצויים מלאים {full['value']} x (1 - {frac:.6f}). "
+                                      "מניח הפקדה בשיעור המינימום על כל השכר; הפקדות בפועל לפי אישורי הקופה. תקופה לפני 2008 נחשבת כבלי הפקדה")
     elif section14:
-        items["severance"] = item(None, MANUAL, "הסדר סעיף 14: הפיצויים משולמים מהקרן; להשלמה יש להעביר section14_terms")
+        items["severance"] = item(None, MANUAL, "הסדר סעיף 14: הפיצויים משולמים מהקרן; להשלמה יש להעביר section14_terms או order_rates=True")
     elif wage["value"] is None:
         items["severance"] = item(None, MANUAL, "השכר הקובע לא הוכרע: " + wage["note"])
     else:
@@ -112,25 +123,12 @@ FULL_SEVERANCE_RATE = D("8.33")
 def order_covered_fraction(start, end, prior_arrangement=False):
     """החלק מפיצויי הפיטורים המלאים שמכוסה בהפרשות מינימום של הצו (סעיף 14 חל אוטומטית על הפרשות הצו מ-2008).
     covered = סכום על כל ימי ההעסקה של (שיעור הפיצויים בשנה / 8.33%) חלקי סך ימי ההעסקה; תקופה לפני תחילת ההפרשות = 0.
-    מתחילת ההפרשות: עובד שהועסק 9 חודשים ויותר ב-1.1.2008 -> מ-1.1.2008; מי שהתחיל ב-2009 ואילך -> אחרי 6 חודשים (או מיום 1 אם היה לו הסדר
-    פנסיוני קודם, לפי סעיף 6ה). מי שהתחיל ב-2008 או פחות מ-9 חודשים ב-1.1.2008: לא ממומש -> None (ידני).
-    החישוב מניח הפקדה בשיעור המינימום של הצו על השכר כולו (עד התקרה). הפקדות בפועל לפי אישורי הקופה הן שקובעות. מחזיר Decimal או None."""
+    מתחילת ההפרשות לפי סעיף 6ה-ז של הצו: ראי _order_deposit_start.
+    החישוב מניח הפקדה בשיעור המינימום של הצו על השכר כולו (עד התקרה). הפקדות בפועל לפי אישורי הקופה הן שקובעות. מחזיר Decimal."""
     if end < start:
         raise ValueError("תאריך סיום לפני תאריך תחילה")
     jan08 = datetime.date(2008, 1, 1)
-    if start < jan08:
-        months_at_jan08 = (2008 - start.year) * 12 + (1 - start.month) - (1 if start.day > 1 else 0)
-        if months_at_jan08 < 9:
-            return None
-        dep_from = jan08
-    elif start.year == 2008:
-        return None
-    else:
-        if prior_arrangement:
-            dep_from = start
-        else:
-            m = start.month - 1 + 6
-            dep_from = datetime.date(start.year + m // 12, m % 12 + 1, 1) if start.day == 1 else _add_months(start, 6)
+    dep_from = _order_deposit_start(start, prior_arrangement)
     total = (end - start).days + 1
     covered = D(0)
     d = max(dep_from, start)
@@ -142,6 +140,25 @@ def order_covered_fraction(start, end, prior_arrangement=False):
         rate = ORDER_SEVERANCE_RATE_BY_YEAR.get(year, ORDER_SEVERANCE_RATE_BY_YEAR[2014])
         covered += D((y_end - y_start).days + 1) * min(D(1), rate / FULL_SEVERANCE_RATE)
     return covered / D(total)
+
+
+def _order_deposit_start(start, prior_arrangement=False):
+    """מועד תחילת ההפרשות לפי צו הפנסיה (ילקוט הפרסומים 6302, עמ' 6940-6941, סעיף 6ה-ז):
+    - הסדר פנסיוני קודם: מהיום הראשון לעבודה (ולא לפני 1.1.2008), בלי תקופת המתנה.
+    - אחרת: תקופת המתנה של 6 חודשים; עד 31.12.2008 תקופת ההמתנה 9 חודשים.
+    - מי שהועסק 9 חודשים ויותר ב-1.1.2008: מ-1.1.2008. מי שהשלים 6 חודשים עד 1.1.2009 (ולא 9 לפני כן): מ-1.1.2009."""
+    jan08, jan09 = datetime.date(2008, 1, 1), datetime.date(2009, 1, 1)
+    if prior_arrangement:
+        return max(start, jan08)
+    nine = _add_months(start, 9)
+    if nine <= jan08:
+        return jan08
+    if nine <= datetime.date(2008, 12, 31):
+        return nine
+    six = _add_months(start, 6)
+    if six <= jan09:
+        return jan09
+    return six
 
 
 def _add_months(d, n):
