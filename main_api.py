@@ -17,6 +17,7 @@ import json
 import attendance_excel
 import components
 import deductions
+import garnishment
 import balances
 import masav
 import cost_report
@@ -1272,6 +1273,13 @@ class BalancesIn(BaseModel):
 
 
 
+class GarnishIn(BaseModel):
+    net: float = Field(ge=0, le=10_000_000)
+    family: str = Field(max_length=40)
+    period: str = Field("monthly", pattern="^(monthly|daily)$")
+    alimony: bool = False
+
+
 COVERAGE = {
     "computed": [
         "מס הכנסה חודשי: מצטבר, ללא תיאום, שיעור קבוע, שני שיעורים, שכר יומי (שכר יומי לא אומת מול סימולטור יומי)",
@@ -1304,6 +1312,15 @@ COVERAGE = {
 @app.get("/coverage")
 def coverage(user: User = Depends(current_user)):
     return COVERAGE
+
+
+@app.post("/garnishment/calc")
+def garnishment_calc(body: GarnishIn, user: User = Depends(current_user)):
+    try:
+        r = garnishment.garnishable(body.net, body.family, body.period, body.alimony)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
 
 
 @app.post("/companies/{company_id}/balances")
