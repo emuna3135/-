@@ -4,7 +4,7 @@ import io
 import os
 import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import bcrypt
 import jwt
@@ -28,6 +28,7 @@ import accounting_export
 import eligibility
 import import_preview
 import plans
+import assistant
 import employee_import
 import authpolicy
 import proposals
@@ -40,7 +41,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import (Boolean, Column, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric,
                         String, create_engine, text)
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
@@ -369,6 +370,7 @@ class PaystubIn(BaseModel):
     month_weight: float = Field(1, gt=0, le=1)    # חודש עבודה חלקי (למשל 17/25); לא מאומת מעבר לתלוש אחד
     # הטבות (זקיפת שווי): חייבות במס וב"ל, לא משולמות במזומן
     phone_expense: float = Field(0, ge=0)         # הוצאה חודשית על רט"ן שהמעסיק משלם
+    pay_agreement: Optional[str] = Field(None, max_length=80)
     phone_employee_share_rate: float = Field(0, ge=0, le=1)
     phone_employee_share_amount: float = Field(0, ge=0)   # השתתפות בסכום קבוע בחודש
     car_price: float = Field(0, ge=0)             # מחיר מתואם לצרכן (רכב שנרשם מ-2010)
@@ -528,6 +530,8 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
             flags.append("בסיס פנסיה כולל רכיבים שנבחרו (עפ\"י רואת חשבון): " + ", ".join(p.pension_base_codes))
     if elig["missing_birth"]:
         flags.append("תאריך לידה חסר: לא נבדק גיל לביטוח לאומי (מתחת ל-18 או בגיל פרישה יש שיעורים אחרים)")
+    if p.pay_agreement:
+        flags.append(f"עובד לפי הסכם: {p.pay_agreement}. רכיבי השכר לפי ההסכם (דרגה, ותק, תוספות) לא מחושבים אוטומטית. לאמת מול ההסכם (עפ\"י רואת חשבון)")
     if p.tax_exempt > 0:
         flags.append("סכום פטור ממס: ביטוח לאומי ובריאות חושבו על הברוטו המלא. לפי תקנות 1995 אין דמי ביטוח על הכנסה פטורה ממס, "
                      "ולכן הכלל לא ממומש; לבדוק מול רואת חשבון")
@@ -1340,6 +1344,7 @@ class EmployeeIn(BaseModel):
     fixed_deductions: List[dict] = Field(default_factory=list, max_length=20)
     pension_include_ot: bool = False      # נקבע ע"י רואת החשבון/הסכם
     pension_include_bonus: bool = False
+    pay_agreement: Optional[str] = Field(None, max_length=80)   # שם הסכם השכר החל (קיבוצי/צו/חוזה). לא מחושב אוטומטית
 
 
 class Form101In(BaseModel):
@@ -1408,6 +1413,50 @@ def create_employee(company_id: str, body: EmployeeIn, user: User = Depends(curr
     audit(db, user.id, company_id, "create_employee", "employee", emp.id)
     db.commit()
     return emp_public(emp.id, data)
+
+
+_EDITABLE_EMP = {"full_name", "gender", "birth_date", "start_date", "end_date", "old_age_pension", "bank_account", "bank_code",
+                 "bank_branch", "bank_account_no", "base_salary", "pension_employee_rate", "study_fund_employee_rate",
+                 "life_insurance_monthly", "employer_pension_rate", "employer_severance_rate", "employer_study_fund_rate",
+                 "position_scope_percent", "family_name", "first_name", "street", "city", "zip", "pension_include_ot",
+                 "pension_include_bonus", "is_resident", "pay_agreement"}
+
+
+def _emp_row(db, company_id, employee_id):
+    emp = db.query(Employee).filter(Employee.id == employee_id, Employee.company_id == company_id).first()
+    if not emp:
+        raise HTTPException(404, "העובד לא נמצא")
+    return emp, unseal(db, company_id, emp.payload_enc)
+
+
+@app.get("/companies/{company_id}/employees/{employee_id}")
+def get_employee_details(company_id: str, employee_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_company(company_id, user, db, "read")
+    emp, d = _emp_row(db, company_id, employee_id)
+    out = {k: d.get(k) for k in _EDITABLE_EMP}
+    out.update({"id": emp.id, "id_number_masked": "*****" + d["id_number"][-4:]})
+    return out
+
+
+@app.patch("/companies/{company_id}/employees/{employee_id}")
+def update_employee(company_id: str, employee_id: str, body: Dict[str, Any], user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """עדכון פרטי עובד קיים. ת.ז לא ניתנת לשינוי. מאמתים את כל הרשומה מחדש לפני שמירה."""
+    require_company(company_id, user, db, "write")
+    emp, d = _emp_row(db, company_id, employee_id)
+    unknown = sorted(set(body) - _EDITABLE_EMP)
+    if unknown:
+        raise HTTPException(422, "שדות שאינם ניתנים לעדכון: " + ", ".join(unknown))
+    merged = {**d, **body}
+    try:
+        clean = EmployeeIn(**merged).model_dump(mode="json")
+    except ValidationError as e:
+        raise HTTPException(422, "; ".join(f"{'.'.join(str(x) for x in er['loc'])}: {er['msg']}" for er in e.errors()))
+    changed = sorted(k for k in body if clean.get(k) != d.get(k))
+    emp.payload_enc = seal(db, company_id, clean)
+    audit(db, user.id, company_id, "update_employee", "employee", emp.id, "fields=" + ",".join(changed))
+    db.commit()
+    return {"ok": True, "changed": changed, **emp_public(emp.id, clean)}
 
 
 @app.get("/companies/{company_id}/employees")
@@ -1680,7 +1729,7 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
     p = PaystubIn(
         emp_id_number=d["id_number"], emp_name=d["full_name"], year=body.year, month=body.month,
         birth_date=d.get("birth_date"), gender=d.get("gender"), old_age_pension=d.get("old_age_pension"), worker_type=(y or {}).get("worker_type"), origin_country=(y or {}).get("origin_country"),
-        start_date=d.get("start_date"),
+        start_date=d.get("start_date"), pay_agreement=d.get("pay_agreement"),
         base_salary=body.base_salary or d["base_salary"],
         ot_hours_125=body.ot_hours_125, ot_hours_150=body.ot_hours_150, bonus=body.bonus,
         tax_exempt=body.tax_exempt, credit_points=pts, locality=(y or {}).get("locality"),
@@ -1963,6 +2012,136 @@ async def upload_form101(company_id: str, employee_id: str = Form(...), file: Up
     db.commit()
     return {"id": pr.id, "status": pr.status, "extraction_source": extraction.source,
             "fields": prop["fields"], "validation": val.to_dict()}
+
+
+@app.post("/companies/{company_id}/agreements")
+async def upload_agreement(company_id: str, name: str = Form(..., max_length=80), file: UploadFile = File(...),
+                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """העלאת הסכם שכר (קיבוצי, צו הרחבה, חוזה). נשמר מוצפן. אינו משנה חישוב: משמש לעיון ולעוזר החכם."""
+    require_company(company_id, user, db, "write")
+    data = await file.read(proposals.MAX_FILE_BYTES + 1)
+    ext, err = proposals.check_upload(data)
+    if err:
+        raise HTTPException(400, err)
+    blob = seal(db, company_id, {"b64": __import__("base64").b64encode(data).decode("ascii"), "name": name.strip()})
+    doc = Document(company_id=company_id, kind="agreement", ext=ext, sha256=proposals.sha256_hex(data), size=len(data),
+                   blob_enc=blob.encode("ascii"), uploaded_by=user.id)
+    db.add(doc)
+    db.flush()
+    audit(db, user.id, company_id, "upload_agreement", "document", doc.id, f"size={len(data)}")
+    db.commit()
+    return {"id": doc.id, "name": name.strip(), "size": len(data)}
+
+
+@app.get("/companies/{company_id}/agreements")
+def list_agreements(company_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_company(company_id, user, db, "read")
+    rows = (db.query(Document).filter(Document.company_id == company_id, Document.kind == "agreement")
+            .order_by(Document.created_at.desc()).limit(50).all())
+    out = []
+    for r in rows:
+        meta = unseal(db, company_id, r.blob_enc.decode("ascii"))
+        out.append({"id": r.id, "name": meta.get("name", ""), "ext": r.ext, "size": r.size,
+                    "created_at": r.created_at.isoformat() if r.created_at else None})
+    return out
+
+
+class AssistantIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    history: List[dict] = Field(default_factory=list, max_length=20)
+
+
+class _AssistantTools:
+    """הכלים שהעוזר רשאי להפעיל. קריאה בלבד, חוץ מהצעת עדכון שלא נשמרת."""
+    def __init__(self, db, company_id, client, model):
+        self.db, self.cid, self.client, self.model = db, company_id, client, model
+
+    def _emps(self):
+        rows = self.db.query(Employee).filter(Employee.company_id == self.cid).limit(500).all()
+        return [(e.id, unseal(self.db, self.cid, e.payload_enc)) for e in rows]
+
+    def find_employees(self, query):
+        q = (query or "").strip()
+        return [{"id": i, "name": d["full_name"], "id_number_masked": "*****" + d["id_number"][-4:], "base_salary": d["base_salary"]}
+                for i, d in self._emps() if q and q in d["full_name"]][:20]
+
+    def employee_details(self, employee_id):
+        emp, d = _emp_row(self.db, self.cid, employee_id)
+        out = {k: d.get(k) for k in _EDITABLE_EMP}
+        out.update({"id": emp.id, "id_number_masked": "*****" + d["id_number"][-4:]})
+        return out
+
+    def recent_paystubs(self):
+        rows = (self.db.query(PaystubV2).filter(PaystubV2.company_id == self.cid)
+                .order_by(PaystubV2.created_at.desc()).limit(15).all())
+        out = []
+        for r in rows:
+            d = unseal(self.db, self.cid, r.payload_enc)
+            out.append({"month": f"{d['month']:02d}/{d['year']}", "name": d.get("emp_name"), "gross": d["gross"],
+                        "net": d["net"], "status": d["overall_status"]})
+        return out
+
+    def list_agreements(self):
+        return _agreements(self.db, self.cid)
+
+    def read_agreement(self, agreement_id, question):
+        doc = self.db.query(Document).filter(Document.id == agreement_id, Document.company_id == self.cid,
+                                             Document.kind == "agreement").first()
+        if not doc:
+            return {"error": "הסכם לא נמצא"}
+        meta = unseal(self.db, self.cid, doc.blob_enc.decode("ascii"))
+        if doc.ext != "pdf":
+            return {"error": "קריאה אפשרית רק בקובץ PDF"}
+        r = self.client.messages.create(model=self.model, max_tokens=900, messages=[{"role": "user", "content": [
+            {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": meta["b64"]}},
+            {"type": "text", "text": "ענה לפי המסמך בלבד. צטט את הסעיף. אם לא כתוב במסמך, כתוב שלא כתוב. שאלה: " + question[:500]}]}])
+        return {"agreement": meta.get("name", ""), "answer": "".join(getattr(b, "text", "") for b in r.content)[:3000]}
+
+    def propose_employee_update(self, employee_id, changes):
+        emp, d = _emp_row(self.db, self.cid, employee_id)
+        bad = sorted(set(changes) - _EDITABLE_EMP)
+        if bad:
+            return {"error": "שדות לא ניתנים לעדכון: " + ", ".join(bad)}
+        try:
+            EmployeeIn(**{**d, **changes})
+        except ValidationError as e:
+            return {"error": "; ".join(f"{er['loc'][0] if er['loc'] else ''}: {er['msg']}" for er in e.errors())}
+        return {"ok": True, "employee_id": emp.id, "name": d["full_name"], "changes": changes,
+                "note": "לא נשמר. ממתין לאישור המשתמשת."}
+
+
+def _agreements(db, company_id):
+    rows = db.query(Document).filter(Document.company_id == company_id, Document.kind == "agreement").limit(50).all()
+    return [{"id": r.id, "name": unseal(db, company_id, r.blob_enc.decode("ascii")).get("name", "")} for r in rows]
+
+
+@app.get("/assistant/status")
+def assistant_status(user: User = Depends(current_user)):
+    on = os.getenv("ALLOW_EXTERNAL_AI", "").lower() == "true" and bool(os.getenv("ANTHROPIC_API_KEY"))
+    return {"enabled": on, "reason": None if on else "העוזר כבוי: נדרשים ALLOW_EXTERNAL_AI=true ומפתח ANTHROPIC_API_KEY בהגדרות השרת"}
+
+
+@app.post("/companies/{company_id}/assistant")
+def assistant_chat(company_id: str, body: AssistantIn, request: Request, user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    require_company(company_id, user, db, "write")
+    rate_limit(request, "assistant", 20)
+    if os.getenv("ALLOW_EXTERNAL_AI", "").lower() != "true" or not os.getenv("ANTHROPIC_API_KEY"):
+        raise HTTPException(503, "העוזר כבוי: נדרשים ALLOW_EXTERNAL_AI=true ומפתח ANTHROPIC_API_KEY בהגדרות השרת")
+    client = _assistant_client()
+    model = os.getenv("ASSISTANT_MODEL", "claude-sonnet-5-5")
+    try:
+        res = assistant.run(client, model, body.history, body.message, _AssistantTools(db, company_id, client, model))
+    except Exception:
+        raise HTTPException(502, "העוזר לא זמין כרגע. אפשר לנסות שוב.")
+    audit(db, user.id, company_id, "assistant_chat", None, None, f"proposals={len(res['proposed_updates'])}")
+    db.commit()
+    return res
+
+
+def _assistant_client():
+    import anthropic
+    return anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
 
 @app.get("/companies/{company_id}/proposals")

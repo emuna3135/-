@@ -384,7 +384,7 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
+const NAV = [["assistant", "עוזר חכם"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
   const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
@@ -736,7 +736,92 @@ function empImportForm() {
 
 const empsView = () => listView("emps", "עובדים", "/employees",
   [["שם", r => r.full_name], ["ת״ז", r => h("span", { class: "num" }, r.id_number_masked)], ["שכר יסוד", r => h("span", { class: "num" }, fmt(r.base_salary))], ["תחילת עבודה", r => r.start_date ? h("span", { class: "num" }, r.start_date) : "—"]],
-  "עוד אין עובדים במשרד. אפשר להוסיף עובד בטופס שלמעלה.", undefined, h("div", {}, empImportForm(), addEmpForm()));
+  "עוד אין עובדים במשרד. אפשר להוסיף עובד בטופס שלמעלה.", (r) => { state.editEmp = r.id; render("empedit"); }, h("div", {}, empImportForm(), addEmpForm()));
+
+/* ---------- עריכת עובד קיים ---------- */
+const EMP_FIELDS = [
+  ["full_name", "שם מלא", "text"], ["gender", "מין", "gender"], ["birth_date", "תאריך לידה", "date"], ["start_date", "תחילת עבודה", "date"], ["end_date", "סיום עבודה", "date"],
+  ["old_age_pension", "מקבל קצבת זקנה", "bool3"], ["base_salary", "שכר יסוד (₪)", "num"], ["position_scope_percent", "היקף משרה (%)", "num"],
+  ["pension_employee_rate", "פנסיה עובד (שבר, 0.06 = 6%)", "num"], ["employer_pension_rate", "פנסיה מעסיק (שבר)", "num"], ["employer_severance_rate", "פיצויים מעסיק (שבר)", "num"],
+  ["study_fund_employee_rate", "קרן השתלמות עובד (שבר)", "num"], ["employer_study_fund_rate", "קרן השתלמות מעסיק (שבר)", "num"], ["life_insurance_monthly", "ביטוח חיים חודשי (₪)", "num"],
+  ["bank_code", "בנק (קוד)", "text"], ["bank_branch", "סניף", "text"], ["bank_account_no", "מספר חשבון", "text"],
+  ["pay_agreement", "הסכם שכר חל (למשל: הסכם קיבוצי - מורים)", "text"], ["family_name", "שם משפחה (לדיווח)", "text"], ["first_name", "שם פרטי (לדיווח)", "text"], ["street", "רחוב", "text"], ["city", "עיר", "text"], ["zip", "מיקוד (5 ספרות)", "text"]];
+function empEditView() {
+  const box = h("div", {}, h("p", {}, "טוענת…"));
+  api("GET", cp("/employees/" + state.editEmp)).then(e => {
+    const inputs = {};
+    const form = h("form", { onsubmit: async (ev) => {
+      ev.preventDefault();
+      const body = {};
+      for (const [k, , t] of EMP_FIELDS) {
+        const v = inputs[k].value;
+        if (t === "num") { if (v !== "") body[k] = Number(v); }
+        else if (t === "bool3") body[k] = v === "" ? null : v === "yes";
+        else body[k] = v === "" ? null : v;
+      }
+      try { const r = await api("PATCH", cp("/employees/" + state.editEmp), body); toast(r.changed.length ? "נשמר: " + r.changed.length + " שדות" : "לא היה שינוי"); render("emps"); }
+      catch (err) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, err.message)); }
+    } });
+    const msg = h("div", { "aria-live": "polite" });
+    for (const [k, label, t] of EMP_FIELDS) {
+      let el;
+      if (t === "gender") { el = h("select", {}, h("option", { value: "F" }, "נקבה"), h("option", { value: "M" }, "זכר")); el.value = e[k] || "F"; }
+      else if (t === "bool3") { el = h("select", {}, h("option", { value: "" }, "לא ידוע"), h("option", { value: "yes" }, "כן"), h("option", { value: "no" }, "לא")); el.value = e[k] == null ? "" : (e[k] ? "yes" : "no"); }
+      else { el = h("input", { type: t === "date" ? "date" : t === "num" ? "number" : "text", step: t === "num" ? "any" : false }); el.value = e[k] == null ? "" : e[k]; }
+      inputs[k] = el; form.append(h("label", {}, label, el));
+    }
+    form.append(msg, h("button", { class: "btn", type: "submit" }, "שמירת שינויים"), h("button", { class: "btn ghost", type: "button", onclick: () => render("emps") }, "ביטול"));
+    box.replaceChildren(h("p", {}, "ת״ז: " + e.id_number_masked + " (לא ניתנת לשינוי)"), form);
+  }).catch(err => box.replaceChildren(h("div", { class: "err", role: "alert" }, err.message)));
+  return shell("emps", "עריכת עובד", box);
+}
+
+
+/* ---------- הסכמי שכר ---------- */
+function agreementsView() {
+  const name = h("input", { type: "text", required: true, maxlength: "80", placeholder: "למשל: הסכם קיבוצי - מורים" });
+  const file = h("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", required: true });
+  const msg = h("div", { "aria-live": "polite" }), list = h("div", {});
+  const load = () => api("GET", cp("/agreements")).then(rows => list.replaceChildren(rows.length ? h("ul", {}, rows.map(r => h("li", {}, r.name + " (" + r.ext + ", " + Math.round(r.size / 1024) + " KB)"))) : h("div", { class: "empty" }, "עוד לא הועלו הסכמים.")))
+    .catch(e => list.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)));
+  load();
+  const form = h("form", { onsubmit: async (ev) => {
+    ev.preventDefault(); msg.replaceChildren(h("p", {}, "מעלה…"));
+    const fd = new FormData(); fd.append("name", name.value); fd.append("file", file.files[0]);
+    try { await api("POST", cp("/agreements"), fd, true); msg.replaceChildren(h("p", {}, "ההסכם נשמר.")); form.reset(); load(); }
+    catch (err) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, err.message)); }
+  } }, h("label", {}, "שם ההסכם", name), h("label", {}, "קובץ (PDF או תמונה)", file), h("button", { class: "btn", type: "submit" }, "העלאה"), msg);
+  return shell("agreements", "הסכמי שכר", h("div", {},
+    h("p", {}, "העלאת הסכם לא משנה חישוב. היא נשמרת מוצפנת, ואפשר לשאול עליה את העוזר החכם. בכרטיס העובד מגדירים איזה הסכם חל עליו, והתלוש יסומן \"לאמת מול ההסכם\" עד שיוזנו הרכיבים."), form, h("h3", {}, "הסכמים במשרד"), list));
+}
+
+/* ---------- עוזר חכם ---------- */
+function assistantView() {
+  const log = h("div", { class: "chatlog", "aria-live": "polite" }), history = [];
+  const input = h("textarea", { rows: "2", maxlength: "2000", "aria-label": "שאלה לעוזר", placeholder: "למשל: מה השכר של אורית? או: תעדכן את השכר של אורית ל-9,800" });
+  const add = (who, text, extra) => { log.append(h("div", { class: "msg-" + who }, h("strong", {}, who === "me" ? "את: " : "העוזר: "), text, extra || null)); log.scrollTop = log.scrollHeight; };
+  const status = h("div", {});
+  api("GET", "/assistant/status").then(s => { if (!s.enabled) status.replaceChildren(h("div", { class: "unres", role: "alert" }, s.reason)); }).catch(() => {});
+  const confirmBox = (u) => {
+    const b = h("div", { class: "card" }, h("p", {}, "הצעה לעדכון " + u.name + ": " + JSON.stringify(u.changes)), h("button", { class: "btn", type: "button" }, "אישור ועדכון"));
+    b.querySelector("button").onclick = async () => {
+      try { await api("PATCH", cp("/employees/" + u.employee_id), u.changes); b.replaceChildren(h("p", {}, "עודכן ✓")); }
+      catch (err) { b.append(h("div", { class: "err", role: "alert" }, err.message)); }
+    }; return b;
+  };
+  const send = async () => {
+    const text = input.value.trim(); if (!text) return;
+    input.value = ""; add("me", text);
+    try {
+      const r = await api("POST", cp("/assistant"), { message: text, history });
+      history.push({ role: "user", content: text }, { role: "assistant", content: r.reply });
+      add("ai", r.reply, r.proposed_updates.length ? h("div", {}, r.proposed_updates.map(confirmBox)) : null);
+    } catch (err) { add("ai", "שגיאה: " + err.message); }
+  };
+  return shell("assistant", "עוזר חכם", h("div", {}, status,
+    h("p", {}, "אפשר לשאול על עובדים, תלושים שחושבו והסכמים שהועלו, או לבקש עדכון נתונים. עדכון לא נשמר עד שאת מאשרת בלחיצה. העוזר לא מחשב מס, והחישוב נשאר במערכת."),
+    log, input, h("button", { class: "btn", type: "button", onclick: send }, "שליחה")));
+}
 
 /* ---------- מסמכים לאישור ---------- */
 const KIND = { form101: "טופס 101", form106: "טופס 106", guideline: "הנחיה חדשה" };
@@ -1562,7 +1647,7 @@ function hoursView() {
 
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }

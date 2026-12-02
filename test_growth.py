@@ -61,3 +61,92 @@ class TestGrowth(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEmployeeEdit(unittest.TestCase):
+    def test_patch_updates_and_validates(self):
+        d = tempfile.mkdtemp()
+        os.environ.update(DATABASE_URL="sqlite:///" + d + "/e.db", REQUIRE_2FA="false", JWT_SECRET="x" * 40)
+        from cryptography.fernet import Fernet
+        os.environ["FIELD_KEY"] = Fernet.generate_key().decode()
+        sys.modules.pop("main_api", None)
+        import main_api
+        from fastapi.testclient import TestClient
+        c = TestClient(main_api.app)
+        r = c.post("/auth/register", json={"email": "edit.qa@example.com", "password": "Zebra-Orchid-Lantern-2026!", "full_name": "בדיקה"})
+        H = {"Authorization": "Bearer " + r.json()["access_token"]}
+        cid = c.post("/companies", json={"name": "בדויה", "tax_id": "000000000"}, headers=H).json()["id"]
+        e = c.post(f"/companies/{cid}/employees", json={"id_number": "000000018", "full_name": "א", "gender": "F", "base_salary": 9000}, headers=H).json()
+        u = f"/companies/{cid}/employees/{e['id']}"
+        ok = c.patch(u, json={"base_salary": 9500, "full_name": "אורית"}, headers=H)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(sorted(ok.json()["changed"]), ["base_salary", "full_name"])
+        self.assertEqual(c.get(u, headers=H).json()["base_salary"], 9500)
+        self.assertEqual(c.patch(u, json={"id_number": "000000026"}, headers=H).status_code, 422)   # ת"ז לא משתנה
+        self.assertEqual(c.patch(u, json={"base_salary": -5}, headers=H).status_code, 422)
+        self.assertEqual(c.patch(f"/companies/{cid}/employees/nope", json={"base_salary": 1}, headers=H).status_code, 404)
+
+
+class _B:
+    def __init__(self, **kw): self.__dict__.update(kw)
+
+
+class _FakeClient:
+    """מדמה את המודל: קודם מחפש עובדת, אחר כך מציע עדכון, ובסוף עונה."""
+    def __init__(self, script): self.script, self.i, self.messages = script, 0, self
+
+    def create(self, **kw):
+        r = self.script[self.i]; self.i += 1
+        return r
+
+
+class TestAssistant(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        os.environ.update(DATABASE_URL="sqlite:///" + d + "/a.db", REQUIRE_2FA="false", JWT_SECRET="x" * 40,
+                          ALLOW_EXTERNAL_AI="true", ANTHROPIC_API_KEY="test")
+        from cryptography.fernet import Fernet
+        os.environ["FIELD_KEY"] = Fernet.generate_key().decode()
+        sys.modules.pop("main_api", None)
+        import main_api
+        from fastapi.testclient import TestClient
+        self.m, self.c = main_api, TestClient(main_api.app)
+        r = self.c.post("/auth/register", json={"email": "ai.qa@example.com", "password": "Zebra-Orchid-Lantern-2026!", "full_name": "בדיקה"})
+        self.H = {"Authorization": "Bearer " + r.json()["access_token"]}
+        self.cid = self.c.post("/companies", json={"name": "בדויה", "tax_id": "000000000"}, headers=self.H).json()["id"]
+        self.eid = self.c.post(f"/companies/{self.cid}/employees", json={"id_number": "000000018", "full_name": "אורית בדויה", "gender": "F", "base_salary": 9000}, headers=self.H).json()["id"]
+
+    def test_disabled_without_key(self):
+        os.environ["ALLOW_EXTERNAL_AI"] = "false"
+        r = self.c.post(f"/companies/{self.cid}/assistant", json={"message": "שלום"}, headers=self.H)
+        self.assertEqual(r.status_code, 503)
+
+    def test_proposal_not_saved_until_confirmed(self):
+        tu = lambda name, inp: _B(content=[_B(type="tool_use", id="t1", name=name, input=inp)], stop_reason="tool_use")
+        fin = _B(content=[_B(type="text", text="הצעתי עדכון. לאשר בלחיצה.")], stop_reason="end_turn")
+        fake = _FakeClient([tu("propose_employee_update", {"employee_id": self.eid, "changes": {"base_salary": 9800}}), fin])
+        self.m._assistant_client = lambda: fake
+        r = self.c.post(f"/companies/{self.cid}/assistant", json={"message": "תעדכן את אורית ל-9800"}, headers=self.H)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["proposed_updates"][0]["changes"], {"base_salary": 9800})
+        self.assertEqual(self.c.get(f"/companies/{self.cid}/employees/{self.eid}", headers=self.H).json()["base_salary"], 9000)
+
+    def test_invalid_proposal_and_unknown_field_rejected(self):
+        tu = lambda inp: _B(content=[_B(type="tool_use", id="t1", name="propose_employee_update", input=inp)], stop_reason="tool_use")
+        fin = _B(content=[_B(type="text", text="לא ניתן.")], stop_reason="end_turn")
+        fake = _FakeClient([tu({"employee_id": self.eid, "changes": {"id_number": "000000026"}}), fin])
+        self.m._assistant_client = lambda: fake
+        r = self.c.post(f"/companies/{self.cid}/assistant", json={"message": "שנה ת.ז"}, headers=self.H)
+        self.assertEqual(r.json()["proposed_updates"], [])
+
+    def test_agreement_upload_list_and_flag(self):
+        pdf = b"%PDF-1.4\n%fake\n"
+        up = self.c.post(f"/companies/{self.cid}/agreements", data={"name": "הסכם מורים"}, files={"file": ("a.pdf", pdf, "application/pdf")}, headers=self.H)
+        self.assertEqual(up.status_code, 200, up.text)
+        self.assertEqual(self.c.get(f"/companies/{self.cid}/agreements", headers=self.H).json()[0]["name"], "הסכם מורים")
+        self.c.patch(f"/companies/{self.cid}/employees/{self.eid}", json={"pay_agreement": "הסכם קיבוצי - מורים"}, headers=self.H)
+
+    def test_history_cleaning(self):
+        import assistant
+        h = assistant.clean_history([{"role": "assistant", "content": "x"}, {"role": "user", "content": "a"}, {"role": "evil", "content": "b"}])
+        self.assertEqual(h, [{"role": "user", "content": "a"}])
