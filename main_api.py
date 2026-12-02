@@ -1294,7 +1294,7 @@ COVERAGE = {
         "קובץ מס\"ב לבנק (ממתין לדוגמה מהבנק)",
         "טופס 161 ומס על פיצויים",
         "סוגי ניכוי 06 ו-10 בדיווח 102 למס הכנסה",
-        "דוח יתרות מאוחד לכל העובדים",
+        
         "פורטל עובד",
         "שידור לרשויות: המערכת לא משדרת, החשבת משדרת בעצמה",
     ],
@@ -1385,6 +1385,14 @@ class EmployeeIn(BaseModel):
     pension_include_ot: bool = False      # נקבע ע"י רואת החשבון/הסכם
     pension_include_bonus: bool = False
     pay_agreement: Optional[str] = Field(None, max_length=80)   # שם הסכם השכר החל (קיבוצי/צו/חוזה). לא מחושב אוטומטית
+    # יתרות פתיחה וניצול (מוזנות ע"י רואת החשבון; ראי balances.py)
+    bal_as_of: Optional[datetime.date] = None
+    bal_vacation_opening: float = Field(0, ge=0)
+    bal_vacation_used: float = Field(0, ge=0)
+    bal_sick_opening: float = Field(0, ge=0, le=90)
+    bal_sick_used: float = Field(0, ge=0)
+    bal_recreation_used: float = Field(0, ge=0)
+    five_day_week: bool = False
 
 
 class Form101In(BaseModel):
@@ -1459,7 +1467,8 @@ _EDITABLE_EMP = {"full_name", "gender", "birth_date", "start_date", "end_date", 
                  "bank_branch", "bank_account_no", "base_salary", "pension_employee_rate", "study_fund_employee_rate",
                  "life_insurance_monthly", "employer_pension_rate", "employer_severance_rate", "employer_study_fund_rate",
                  "position_scope_percent", "family_name", "first_name", "street", "city", "zip", "pension_include_ot",
-                 "pension_include_bonus", "is_resident", "pay_agreement"}
+                 "pension_include_bonus", "is_resident", "pay_agreement", "bal_as_of", "bal_vacation_opening",
+                 "bal_vacation_used", "bal_sick_opening", "bal_sick_used", "bal_recreation_used", "five_day_week"}
 
 
 def _emp_row(db, company_id, employee_id):
@@ -1497,6 +1506,25 @@ def update_employee(company_id: str, employee_id: str, body: Dict[str, Any], use
     audit(db, user.id, company_id, "update_employee", "employee", emp.id, "fields=" + ",".join(changed))
     db.commit()
     return {"ok": True, "changed": changed, **emp_public(emp.id, clean)}
+
+
+@app.get("/companies/{company_id}/balances-report")
+def balances_report(company_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """דוח יתרות מאוחד: חופשה, מחלה והבראה לכל העובדים הפעילים, לפי נתוני הפתיחה שהוזנו."""
+    require_company(company_id, user, db, "read")
+    today = datetime.date.today()
+    rows = []
+    for e in db.query(Employee).filter(Employee.company_id == company_id).all():
+        d = unseal(db, company_id, e.payload_enc)
+        end = d.get("end_date")
+        if end and datetime.date.fromisoformat(str(end)) < today:
+            continue
+        r = balances.employee_report_row(d, today)
+        rows.append(json.loads(json.dumps(r, default=lambda x: float(x) if isinstance(x, Decimal) else str(x))))
+    rows.sort(key=lambda x: x["full_name"] or "")
+    audit(db, user.id, company_id, "balances_report", "employee", None, f"count={len(rows)}")
+    db.commit()
+    return {"as_of": today.isoformat(), "rows": rows}
 
 
 @app.get("/companies/{company_id}/employees")

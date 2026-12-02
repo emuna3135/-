@@ -384,7 +384,7 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
+const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["balrep", "דוח יתרות"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
   const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
@@ -745,7 +745,9 @@ const EMP_FIELDS = [
   ["pension_employee_rate", "פנסיה עובד (שבר, 0.06 = 6%)", "num"], ["employer_pension_rate", "פנסיה מעסיק (שבר)", "num"], ["employer_severance_rate", "פיצויים מעסיק (שבר)", "num"],
   ["study_fund_employee_rate", "קרן השתלמות עובד (שבר)", "num"], ["employer_study_fund_rate", "קרן השתלמות מעסיק (שבר)", "num"], ["life_insurance_monthly", "ביטוח חיים חודשי (₪)", "num"],
   ["bank_code", "בנק (קוד)", "text"], ["bank_branch", "סניף", "text"], ["bank_account_no", "מספר חשבון", "text"],
-  ["pay_agreement", "הסכם שכר חל (למשל: הסכם קיבוצי - מורים)", "text"], ["family_name", "שם משפחה (לדיווח)", "text"], ["first_name", "שם פרטי (לדיווח)", "text"], ["street", "רחוב", "text"], ["city", "עיר", "text"], ["zip", "מיקוד (5 ספרות)", "text"]];
+  ["pay_agreement", "הסכם שכר חל (למשל: הסכם קיבוצי - מורים)", "text"], ["family_name", "שם משפחה (לדיווח)", "text"], ["first_name", "שם פרטי (לדיווח)", "text"], ["street", "רחוב", "text"], ["city", "עיר", "text"], ["zip", "מיקוד (5 ספרות)", "text"],
+  ["bal_as_of", "יתרות הפתיחה נכונות לתאריך", "date"], ["bal_vacation_opening", "יתרת חופשה פותחת (ימים)", "num"], ["bal_vacation_used", "חופשה שנוצלה השנה (ימים)", "num"],
+  ["bal_sick_opening", "יתרת מחלה פותחת (ימים, עד 90)", "num"], ["bal_sick_used", "מחלה שנוצלה מאז תאריך הפתיחה (ימים)", "num"], ["bal_recreation_used", "ימי הבראה ששולמו השנה", "num"], ["five_day_week", "שבוע עבודה של חמישה ימים", "bool2"]];
 function empEditView() {
   const box = h("div", {}, h("p", {}, "טוענת…"));
   api("GET", cp("/employees/" + state.editEmp)).then(e => {
@@ -757,6 +759,7 @@ function empEditView() {
         const v = inputs[k].value;
         if (t === "num") { if (v !== "") body[k] = Number(v); }
         else if (t === "bool3") body[k] = v === "" ? null : v === "yes";
+        else if (t === "bool2") body[k] = v === "yes";
         else body[k] = v === "" ? null : v;
       }
       try { const r = await api("PATCH", cp("/employees/" + state.editEmp), body); toast(r.changed.length ? "נשמר: " + r.changed.length + " שדות" : "לא היה שינוי"); render("emps"); }
@@ -766,6 +769,7 @@ function empEditView() {
     for (const [k, label, t] of EMP_FIELDS) {
       let el;
       if (t === "gender") { el = h("select", {}, h("option", { value: "F" }, "נקבה"), h("option", { value: "M" }, "זכר")); el.value = e[k] || "F"; }
+      else if (t === "bool2") { el = h("select", {}, h("option", { value: "no" }, "לא"), h("option", { value: "yes" }, "כן")); el.value = e[k] ? "yes" : "no"; }
       else if (t === "bool3") { el = h("select", {}, h("option", { value: "" }, "לא ידוע"), h("option", { value: "yes" }, "כן"), h("option", { value: "no" }, "לא")); el.value = e[k] == null ? "" : (e[k] ? "yes" : "no"); }
       else { el = h("input", { type: t === "date" ? "date" : t === "num" ? "number" : "text", step: t === "num" ? "any" : false }); el.value = e[k] == null ? "" : e[k]; }
       inputs[k] = el; form.append(h("label", {}, label, el));
@@ -1354,6 +1358,20 @@ function sourcesView() {
 }
 
 
+function balancesReportView() {
+  const box = h("div", {}, h("p", {}, "טוענת…"));
+  const n = (x) => x == null ? "—" : String(Math.round(x * 100) / 100);
+  api("GET", cp("/balances-report")).then(r => {
+    box.replaceChildren(h("p", {}, "נכון ל-" + r.as_of), r.rows.length ? h("table", { class: "t" },
+      h("thead", {}, h("tr", {}, ["עובד", "שנת ותק", "חופשה: זכאות", "חופשה: יתרה", "מחלה: יתרה", "הבראה: נותרו", "הערות"].map(c => h("th", {}, c)))),
+      h("tbody", {}, r.rows.map(x => h("tr", {}, h("td", {}, x.full_name), h("td", {}, n(x.year_of_service)),
+        h("td", {}, n(x.vacation && x.vacation.entitlement)), h("td", {}, n(x.vacation && x.vacation.remaining)),
+        h("td", {}, n(x.sick && x.sick.remaining)), h("td", {}, n(x.recreation && x.recreation.remaining)),
+        h("td", {}, [...x.notes, ...[x.vacation, x.sick, x.recreation].flatMap(v => (v && v.notes) || [])].join(" · ")))))) : h("p", {}, "אין עובדים פעילים."));
+  }).catch(e => box.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)));
+  return shell("balrep", "דוח יתרות", h("div", {}, h("p", {}, "יתרות חופשה, מחלה והבראה לכל העובדים הפעילים. הנתונים מבוססים על יתרות הפתיחה והניצול שמוזנים בכרטיס העובד (עריכת עובד). שדה ריק נחשב אפס. ימים שמסומנים 'נדרש טיפול ידני' לא מחושבים."), box));
+}
+
 function coverageView() {
   const box = h("div", {}, h("p", {}, "טוענת…"));
   api("GET", "/coverage").then(c => {
@@ -1694,7 +1712,7 @@ function hoursView() {
 
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, balrep: balancesReportView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }

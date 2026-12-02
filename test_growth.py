@@ -219,3 +219,20 @@ class TestCoverage(unittest.TestCase):
         import main_api
         self.assertEqual(set(main_api.COVERAGE), {"computed", "manual", "not_built"})
         self.assertTrue(all(main_api.COVERAGE.values()))
+
+
+class TestBalancesReport(TestPrivacyTools):
+    def test_report_end_to_end(self):
+        emps = self.c.get(f"/companies/{self.cid}/employees", headers=self.Ho).json()
+        eid = emps[0]["id"]
+        r = self.c.patch(f"/companies/{self.cid}/employees/{eid}", headers=self.Ho,
+                         json={"start_date": "2024-01-01", "bal_as_of": "2026-01-01", "bal_sick_opening": 10, "bal_sick_used": 2})
+        self.assertEqual(r.status_code, 200, r.text)
+        rep = self.c.get(f"/companies/{self.cid}/balances-report", headers=self.Ho)
+        self.assertEqual(rep.status_code, 200, rep.text)
+        row = rep.json()["rows"][0]
+        self.assertGreater(row["sick"]["remaining"], 8)
+        self.assertIn("vacation", row)
+        self.assertEqual(self.c.get(f"/companies/{self.cid}/balances-report").status_code, 401)
+        bad = self.c.patch(f"/companies/{self.cid}/employees/{eid}", headers=self.Ho, json={"bal_sick_opening": 95})
+        self.assertEqual(bad.status_code, 422)

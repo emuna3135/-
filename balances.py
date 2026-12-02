@@ -86,3 +86,50 @@ def recreation_balance(seniority_year, paid_days=0, job_fraction="1"):
     if rem < 0:
         notes.append("שולם מעבר לזכאות: נדרש טיפול ידני")
     return {"status": r["status"], "entitled": D(str(r["value"])), "paid": paid, "remaining": rem, "notes": notes}
+
+
+def _years_of_service(start, today):
+    """שנת העסקה שבעיצומה: שנים מלאות מאז תחילת העבודה + 1. None אם אין תאריך תחילה או שהוא בעתיד."""
+    if not start or start > today:
+        return None
+    full = today.year - start.year - ((today.month, today.day) < (start.month, start.day))
+    return full + 1
+
+
+def _full_months(since, today):
+    if not since or since > today:
+        return 0
+    return (today.year - since.year) * 12 + today.month - since.month - (1 if today.day < since.day else 0)
+
+
+def employee_report_row(d, today):
+    """שורת דוח יתרות לעובד. d = רשומת עובד (dict). קלט היתרות ידני (bal_*); שום דבר לא מנוחש.
+    מחלה: הצבירה נספרת לפי חודשים מלאים מ-bal_as_of; חלקיות חודש לא מחושבת. חופשה: זכאות שנתית לשנת העסקה הנוכחית."""
+    import datetime as _dt
+    def _date(x):
+        if isinstance(x, _dt.date):
+            return x
+        try:
+            return _dt.date.fromisoformat(str(x)) if x else None
+        except ValueError:
+            return None
+    start, as_of = _date(d.get("start_date")), _date(d.get("bal_as_of"))
+    yos = _years_of_service(start, today)
+    row = {"full_name": d.get("full_name"), "year_of_service": yos, "notes": []}
+    if yos is None:
+        row["notes"].append("אין תאריך תחילת עבודה תקין: אי אפשר לחשב ותק")
+        return row
+    f = lambda k: d.get(k) or 0
+    try:
+        months = _full_months(as_of, today) if as_of else 0
+        row["sick"] = sick_balance(f("bal_sick_opening"), [1] * months, f("bal_sick_used"))
+        if not as_of:
+            row["notes"].append("חסר תאריך שאליו מתייחסות יתרות הפתיחה: לא נספרה צבירת מחלה")
+        elif months:
+            row["notes"].append(f"צבירת מחלה נספרה ל-{months} חודשים מלאים מאז {as_of.isoformat()}; חלקיות חודש לא מחושבת")
+        row["vacation"] = vacation_balance(yos, bool(d.get("five_day_week")), None, True,
+                                           f("bal_vacation_opening"), f("bal_vacation_used"), today.year)
+        row["recreation"] = recreation_balance(yos, f("bal_recreation_used"))
+    except ValueError as e:
+        row["notes"].append(str(e))
+    return row
