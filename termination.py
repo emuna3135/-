@@ -101,3 +101,51 @@ def settlement(*, start_date, end_date, ended_by, severance_components, section1
     statuses = {v["status"] for v in items.values()}
     overall = MANUAL if MANUAL in statuses else BY_LAW
     return {"months": months, "items": items, "overall": overall, "notes": notes}
+
+
+# שיעורי הפרשת מעביד לפיצויים לפי הצו (נוסח משולב, ילקוט הפרסומים 6302, 27.9.2011, עמ' 6940, סעיף 6ד, עמודה "הפרשות המעביד לפיצויים").
+# 2014 ואילך: 6% (צו 2016 קובע "לא פחות מ-6%"; ראי labor_rules.pension_floor). מנה: 8.33% = פיצויים מלאים.
+ORDER_SEVERANCE_RATE_BY_YEAR = {2008: D("0.834"), 2009: D("1.68"), 2010: D("2.5"), 2011: D("3.34"), 2012: D("4.18"), 2013: D("5"), 2014: D("6")}
+FULL_SEVERANCE_RATE = D("8.33")
+
+
+def order_covered_fraction(start, end, prior_arrangement=False):
+    """החלק מפיצויי הפיטורים המלאים שמכוסה בהפרשות מינימום של הצו (סעיף 14 חל אוטומטית על הפרשות הצו מ-2008).
+    covered = סכום על כל ימי ההעסקה של (שיעור הפיצויים בשנה / 8.33%) חלקי סך ימי ההעסקה; תקופה לפני תחילת ההפרשות = 0.
+    מתחילת ההפרשות: עובד שהועסק 9 חודשים ויותר ב-1.1.2008 -> מ-1.1.2008; מי שהתחיל ב-2009 ואילך -> אחרי 6 חודשים (או מיום 1 אם היה לו הסדר
+    פנסיוני קודם, לפי סעיף 6ה). מי שהתחיל ב-2008 או פחות מ-9 חודשים ב-1.1.2008: לא ממומש -> None (ידני).
+    החישוב מניח הפקדה בשיעור המינימום של הצו על השכר כולו (עד התקרה). הפקדות בפועל לפי אישורי הקופה הן שקובעות. מחזיר Decimal או None."""
+    if end < start:
+        raise ValueError("תאריך סיום לפני תאריך תחילה")
+    jan08 = datetime.date(2008, 1, 1)
+    if start < jan08:
+        months_at_jan08 = (2008 - start.year) * 12 + (1 - start.month) - (1 if start.day > 1 else 0)
+        if months_at_jan08 < 9:
+            return None
+        dep_from = jan08
+    elif start.year == 2008:
+        return None
+    else:
+        if prior_arrangement:
+            dep_from = start
+        else:
+            m = start.month - 1 + 6
+            dep_from = datetime.date(start.year + m // 12, m % 12 + 1, 1) if start.day == 1 else _add_months(start, 6)
+    total = (end - start).days + 1
+    covered = D(0)
+    d = max(dep_from, start)
+    for year in range(d.year, end.year + 1):
+        y_start = max(d, datetime.date(year, 1, 1))
+        y_end = min(end, datetime.date(year, 12, 31))
+        if y_end < y_start:
+            continue
+        rate = ORDER_SEVERANCE_RATE_BY_YEAR.get(year, ORDER_SEVERANCE_RATE_BY_YEAR[2014])
+        covered += D((y_end - y_start).days + 1) * min(D(1), rate / FULL_SEVERANCE_RATE)
+    return covered / D(total)
+
+
+def _add_months(d, n):
+    m = d.month - 1 + n
+    y, mo = d.year + m // 12, m % 12 + 1
+    day = min(d.day, [31, 29 if y % 4 == 0 and (y % 100 or y % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1])
+    return datetime.date(y, mo, day)
