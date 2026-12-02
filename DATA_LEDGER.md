@@ -1034,3 +1034,8 @@ card.points_from_form101 (עטיפה): ללא נתוני משפחה = בסיס; 
 - 12 ימי חופשה: נקראו ואינם הנוסח הנכון: https://fs.knesset.gov.il/20/law/20_ls1_344001.pdf (הצעות חוק 27.6.2016: אזהרה בהלוואות, פיקוח על העבודה) ו-https://fs.knesset.gov.il/20/law/20_lsr_348534.pdf (ס"ח 2576, 11.8.2016: תקציב 2017-2018). אין בהם תיקון 15 לחוק חופשה שנתית. לא נקראו: https://www.knesset.gov.il/committees/heb/material/data/ksafim2015-06-08.pdf , https://production.oknesset.org/pipelines/data/committees/download_document_committee_session/files/87/4/2/425515.DOC (אתר משקף). נשאר "משני"/ידני.
 - נסיעות: חיפוש נוסף לא מצא צו מאוחר מילקוט 7319. 22.60 נשארת.
 - שוק ההון ורשות המסים: לא נבדקו מחדש.
+
+## סבב חיפוש 2.12.2026 (שלישי, ללא שינוי קוד)
+- 12 ימי חופשה: נקרא https://www.btl.gov.il/Laws1/00_0082_000000.pdf - נוסח מאוחד ישן של חוק חופשה שנתית (סעיף 3: 16 יום לחמש שנים ראשונות; אין שבוע 5 ימים ואין הוראת שעה) - אינו מכריע. נקרא https://fs.knesset.gov.il/20/law/20_lsr_347848.pdf (ס"ח 2569, חוק עבודת נשים תיקון 55) - אין בו 12 ימים. הצעות חוק 613 לא נמצאה. נשאר "משני"/ידני.
+- שוק ההון: נקרא https://www.gov.il/BlobFolder/dynamiccollectorresultitem/regulation-legislation-2026/he/Regulation-2026-9-2-the-manner-of-depositing-payments-to-the-provident-fund-draft-PDF.pdf (חוזר 2026-9-2, 26.3.2026, אופן הפקדת תשלומים לקופת גמל) - אין בו עובדים זרים ואין שינוי שיעורי הפקדה. חוזר עובדים זרים לא נמצא.
+- נסיעות, רשות המסים: לא נבדקו מחדש.
