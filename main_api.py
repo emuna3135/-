@@ -18,6 +18,10 @@ import attendance_excel
 import components
 import deductions
 import garnishment
+import loan_benefit
+import holiday_pay
+import late_wage
+import grossup
 import balances
 import masav
 import cost_report
@@ -1280,6 +1284,39 @@ class GarnishIn(BaseModel):
     alimony: bool = False
 
 
+class LoanBenefitIn(BaseModel):
+    balance: float = Field(ge=0, le=100_000_000)
+    agreed_rate: float = Field(ge=0, le=1)
+    year: int = Field(ge=2000, le=2100)
+    principal: Optional[float] = Field(None, ge=0, le=100_000_000)
+    cpi_linked: bool = False
+
+
+class HolidayPayIn(BaseModel):
+    avg_daily_wage: float = Field(ge=0, le=1_000_000)
+    seniority_months: float = Field(ge=0, le=1200)
+    unexcused_absence_adjacent: Optional[bool] = None
+    works_on_holiday_day: bool = True
+    worked_on_holiday: bool = False
+    hours_worked: Optional[float] = Field(None, ge=0, le=24)
+    avg_hourly_wage: Optional[float] = Field(None, ge=0, le=100_000)
+
+
+class LateWageIn(BaseModel):
+    late_gross_wage: float = Field(ge=0, le=100_000_000)
+    due_date: datetime.date
+    paid_date: datetime.date
+    cpi_change: Optional[float] = Field(None, ge=-0.5, le=5)
+
+
+class GrossupIn(BaseModel):
+    target_net: float = Field(ge=0, le=10_000_000)
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    points: str = Field("2.25", max_length=8)
+    mode: str = Field("cumulative", pattern="^(cumulative|monthly)$")
+
+
 COVERAGE = {
     "computed": [
         "מס הכנסה חודשי: מצטבר, ללא תיאום, שיעור קבוע, שני שיעורים, שכר יומי (שכר יומי לא אומת מול סימולטור יומי)",
@@ -1321,6 +1358,47 @@ def garnishment_calc(body: GarnishIn, user: User = Depends(current_user)):
     except ValueError as e:
         raise HTTPException(422, str(e))
     return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
+
+
+def _jsonable(r):
+    return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
+
+
+@app.post("/loan-benefit/calc")
+def loan_benefit_calc(body: LoanBenefitIn, user: User = Depends(current_user)):
+    try:
+        return _jsonable(loan_benefit.imputed_interest_monthly(
+            body.balance, body.agreed_rate, body.year, body.principal, body.cpi_linked))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/holiday-pay/calc")
+def holiday_pay_calc(body: HolidayPayIn, user: User = Depends(current_user)):
+    try:
+        return _jsonable(holiday_pay.holiday_pay(
+            body.avg_daily_wage, body.seniority_months, body.unexcused_absence_adjacent,
+            body.works_on_holiday_day, body.worked_on_holiday, body.hours_worked, body.avg_hourly_wage))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/late-wage/calc")
+def late_wage_calc(body: LateWageIn, user: User = Depends(current_user)):
+    try:
+        return _jsonable(late_wage.late_wage_compensation(
+            body.late_gross_wage, body.due_date, body.paid_date, body.cpi_change))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/grossup/calc")
+def grossup_calc(body: GrossupIn, user: User = Depends(current_user)):
+    try:
+        return _jsonable(grossup.gross_for_net(body.target_net, year=body.year, month=body.month,
+                                               points=body.points, mode=body.mode))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 @app.post("/companies/{company_id}/balances")
