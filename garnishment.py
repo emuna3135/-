@@ -14,7 +14,7 @@
 """
 from decimal import Decimal as D
 
-from engine import BY_LAW, MANUAL, item, r2
+from engine import ACCOUNTANT, MANUAL, item, r2
 
 PROTECTED_MONTHLY_2026 = {
     "single": D("2596"),
@@ -45,7 +45,7 @@ def garnishable(net, family, period="monthly", alimony=False):
     if period not in ("monthly", "daily"):
         raise ValueError("תקופה חייבת להיות monthly או daily")
     if alimony:
-        return item(r2(n), BY_LAW, "חוב מזונות: אין הגבלה על העיקול לפי החוק; יש לפעול לפי הוראות הצו")
+        return item(r2(n), ACCOUNTANT, "חוב מזונות: אין הגבלה על העיקול לפי החוק; יש לפעול לפי הוראות הצו")
     if family not in PROTECTED_MONTHLY_2026:
         return item(None, MANUAL, "הרכב משפחה לא מוכר: " + str(family))
     table = PROTECTED_MONTHLY_2026[family]
@@ -59,4 +59,4 @@ def garnishable(net, family, period="monthly", alimony=False):
     protected = min(table, n * CAP_SHARE)
     amount = r2(n - protected)
     capped = " (הוגבל ל-80% מהנטו)" if protected < table else ""
-    return item(amount, BY_LAW, f"נטו {r2(n)} פחות סכום מוגן {r2(protected)} ({label}){capped}. {SOURCE_NOTE}")
+    return item(amount, ACCOUNTANT, f"נטו {r2(n)} פחות סכום מוגן {r2(protected)} ({label}){capped}. {SOURCE_NOTE}")

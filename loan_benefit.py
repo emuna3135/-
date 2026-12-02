@@ -8,7 +8,7 @@
 """
 from decimal import Decimal as D
 
-from engine import ACCOUNTANT, BY_LAW, MANUAL, item, r2
+from engine import ACCOUNTANT, MANUAL, item, r2
 
 MIN_RATE = {2026: D("0.0653")}
 CPI_RULE_LIMIT = D("8640")
@@ -29,4 +29,4 @@ def imputed_interest_monthly(balance, agreed_rate, year, principal=None, cpi_lin
         return item(None, MANUAL, "קרן עד 8,640 ₪ שאינה צמודה למדד בלבד: דורש בדיקה ידנית")
     gap = MIN_RATE[year] - a
     value = r2(b * gap / 12) if gap > 0 else D("0.00")
-    return item(value, BY_LAW, f"יתרה x (ריבית מינימום {MIN_RATE[year] * 100}% פחות ריבית בפועל) / 12")
+    return item(value, ACCOUNTANT, f"יתרה x (ריבית מינימום {MIN_RATE[year] * 100}% פחות ריבית בפועל) / 12")
