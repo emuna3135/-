@@ -14,7 +14,7 @@ class TestGrowth(unittest.TestCase):
         cls.m, cls.c = main_api, TestClient(main_api.app)
 
     def test_pages_served(self):
-        for p in ("/landing", "/privacy", "/terms"):
+        for p in ("/landing", "/privacy", "/terms", "/subprocessors"):
             r = self.c.get(p)
             self.assertEqual(r.status_code, 200, p)
             self.assertIn("charset=utf-8", r.headers["content-type"])
@@ -150,3 +150,65 @@ class TestAssistant(unittest.TestCase):
         import assistant
         h = assistant.clean_history([{"role": "assistant", "content": "x"}, {"role": "user", "content": "a"}, {"role": "evil", "content": "b"}])
         self.assertEqual(h, [{"role": "user", "content": "a"}])
+
+
+class TestPrivacyTools(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        os.environ.update(DATABASE_URL="sqlite:///" + d + "/pv.db", REQUIRE_2FA="false", JWT_SECRET="x" * 40, ADMIN_TOKEN="adm-test-token")
+        from cryptography.fernet import Fernet
+        os.environ["FIELD_KEY"] = Fernet.generate_key().decode()
+        sys.modules.pop("main_api", None)
+        import main_api
+        from fastapi.testclient import TestClient
+        self.m, self.c = main_api, TestClient(main_api.app)
+        pw = "Zebra-Orchid-Lantern-2026!"
+        def reg(mail):
+            r = self.c.post("/auth/register", json={"email": mail, "password": pw, "full_name": "בדיקה"})
+            return {"Authorization": "Bearer " + r.json()["access_token"]}
+        self.Ho, self.Hv = reg("owner.qa@example.com"), reg("viewer.qa@example.com")
+        self.cid = self.c.post("/companies", json={"name": "משרד בדוי", "tax_id": "000000000"}, headers=self.Ho).json()["id"]
+        self.c.post(f"/companies/{self.cid}/employees", json={"id_number": "000000018", "full_name": "א", "gender": "F", "base_salary": 9000}, headers=self.Ho)
+
+    def test_members_lifecycle_and_last_owner_guard(self):
+        u = f"/companies/{self.cid}/members"
+        self.assertEqual(self.c.post(u, json={"email": "viewer.qa@example.com", "role": "viewer"}, headers=self.Ho).status_code, 200)
+        self.assertEqual(self.c.post(u, json={"email": "viewer.qa@example.com", "role": "viewer"}, headers=self.Ho).status_code, 409)  # כבר חברה
+        self.assertEqual(self.c.post(u, json={"email": "nobody@example.com", "role": "viewer"}, headers=self.Ho).status_code, 404)
+        pass
+        rows = self.c.get(u, headers=self.Ho).json()
+        owner = next(r for r in rows if r["role"] == "owner")["user_id"]
+        vid = next(r for r in rows if r["role"] == "viewer")["user_id"]
+        self.assertEqual(self.c.patch(f"{u}/{owner}", json={"role": "viewer"}, headers=self.Ho).status_code, 409)
+        self.assertEqual(self.c.delete(f"{u}/{owner}", headers=self.Ho).status_code, 409)
+        self.assertEqual(self.c.delete(f"{u}/{vid}", headers=self.Ho).status_code, 200)
+        self.assertIn(self.c.get(f"/companies/{self.cid}/employees", headers=self.Hv).status_code, (401, 403))   # גישה בוטלה מיד
+
+    def test_export_owner_only_and_complete(self):
+        self.c.post(f"/companies/{self.cid}/members", json={"email": "viewer.qa@example.com", "role": "accountant"}, headers=self.Ho)
+        self.assertEqual(self.c.get(f"/companies/{self.cid}/export", headers=self.Hv).status_code, 403)
+        r = self.c.get(f"/companies/{self.cid}/export", headers=self.Ho)
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data["company"]["name"], "משרד בדוי")
+        self.assertEqual(data["employees"][0]["id_number"], "000000018")
+
+    def test_delete_requires_exact_name_and_wipes(self):
+        u = f"/companies/{self.cid}"
+        self.assertEqual(self.c.request("DELETE", u, json={"confirm_name": "אחר"}, headers=self.Ho).status_code, 422)
+        self.assertEqual(self.c.get(f"{u}/employees", headers=self.Ho).status_code, 200)         # לא נמחק
+        self.assertEqual(self.c.request("DELETE", u, json={"confirm_name": "משרד בדוי"}, headers=self.Hv).status_code, 403)
+        self.assertEqual(self.c.request("DELETE", u, json={"confirm_name": "משרד בדוי"}, headers=self.Ho).status_code, 200)
+        self.assertEqual(self.c.get(f"{u}/employees", headers=self.Ho).status_code, 403)         # המשרד כבר לא קיים
+        with self.m.SessionLocal() as db:
+            self.assertEqual(db.query(self.m.Employee).filter(self.m.Employee.company_id == self.cid).count(), 0)
+            self.assertTrue(db.query(self.m.AuditLog).filter(self.m.AuditLog.action == "delete_company").count() >= 1)
+
+    def test_purge_leads(self):
+        import datetime
+        self.c.post("/leads", json={"email": "old@example.com", "consent": True})
+        with self.m.SessionLocal() as db:
+            l = db.query(self.m.Lead).first(); l.created_at = datetime.datetime.utcnow() - datetime.timedelta(days=400); db.commit()
+        self.assertEqual(self.c.post("/admin/purge-leads").status_code, 403)
+        r = self.c.post("/admin/purge-leads?older_than_days=365", headers={"X-Admin-Token": "adm-test-token"})
+        self.assertEqual(r.json(), {"deleted": 1})

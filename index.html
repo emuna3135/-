@@ -384,7 +384,7 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["assistant", "עוזר חכם"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
+const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
   const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
@@ -776,6 +776,44 @@ function empEditView() {
   return shell("emps", "עריכת עובד", box);
 }
 
+
+
+/* ---------- משתמשים, ייצוא ומחיקה ---------- */
+const ROLE_LABEL = { owner: "בעלים", accountant: "חשבת שכר", viewer: "צופה" };
+function teamView() {
+  const list = h("div", {}), msg = h("div", { "aria-live": "polite" });
+  const load = () => api("GET", cp("/members")).then(rows => list.replaceChildren(h("table", { class: "t" },
+    h("thead", {}, h("tr", {}, ["שם", "אימייל", "תפקיד", ""].map(x => h("th", {}, x)))),
+    h("tbody", {}, rows.map(m => {
+      const sel = h("select", { "aria-label": "תפקיד של " + m.full_name }, Object.entries(ROLE_LABEL).map(([k, v]) => h("option", { value: k }, v)));
+      sel.value = m.role;
+      sel.onchange = async () => { try { await api("PATCH", cp("/members/" + m.user_id), { role: sel.value }); msg.replaceChildren(h("p", {}, "התפקיד עודכן")); } catch (e) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); load(); } };
+      return h("tr", {}, h("td", {}, m.full_name), h("td", {}, m.email), h("td", {}, sel), h("td", {},
+        h("button", { class: "btn ghost", type: "button", onclick: async () => {
+          if (!confirm("להסיר את " + m.full_name + " מהמשרד? הגישה שלה תבוטל מיד.")) return;
+          try { await api("DELETE", cp("/members/" + m.user_id)); load(); } catch (e) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
+        } }, "הסרה"))); }))))).catch(e => list.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)));
+  load();
+  const email = h("input", { type: "email", required: true, autocomplete: "off" });
+  const role = h("select", {}, Object.entries(ROLE_LABEL).map(([k, v]) => h("option", { value: k }, v))); role.value = "accountant";
+  const add = h("form", { onsubmit: async (ev) => { ev.preventDefault();
+    try { await api("POST", cp("/members"), { email: email.value, role: role.value }); email.value = ""; msg.replaceChildren(h("p", {}, "נוספה")); load(); }
+    catch (e) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); } } },
+    h("label", {}, "אימייל של משתמשת רשומה", email), h("label", {}, "תפקיד", role), h("button", { class: "btn", type: "submit" }, "הוספה"));
+  const exportBtn = h("button", { class: "btn", type: "button", onclick: async () => {
+    try { const r = await fetch(state.api + cp("/export"), { headers: { Authorization: "Bearer " + state.token } });
+      if (!r.ok) throw new Error((await r.json()).detail || "הייצוא נכשל");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "company-export.json"; a.click();
+    } catch (e) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); } } }, "ייצוא כל נתוני המשרד (JSON)");
+  const confirmName = h("input", { type: "text", autocomplete: "off", "aria-label": "שם המשרד לאישור מחיקה" });
+  const delBtn = h("button", { class: "btn ghost", type: "button", onclick: async () => {
+    try { await api("DELETE", cp(""), { confirm_name: confirmName.value }); msg.replaceChildren(h("p", {}, "המשרד נמחק.")); setTimeout(() => location.reload(), 1200); }
+    catch (e) { msg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); } } }, "מחיקה מלאה של המשרד");
+  return shell("team", "משתמשים וניהול נתונים", h("div", {},
+    h("h3", {}, "מי יכולה לגשת למשרד"), list, h("h3", {}, "הוספת משתמשת"), add, msg,
+    h("h3", {}, "ייצוא נתונים"), h("p", {}, "הקובץ כולל נתונים אישיים של עובדים. לשמור אותו במקום מוגן."), exportBtn,
+    h("h3", {}, "מחיקה מלאה"), h("p", { class: "unres" }, "מוחקת את כל העובדים, התלושים והמסמכים של המשרד. אי אפשר לשחזר. מומלץ לייצא קודם. להקליד את שם המשרד בדיוק:"), confirmName, delBtn));
+}
 
 /* ---------- הסכמי שכר ---------- */
 function agreementsView() {
@@ -1647,7 +1685,7 @@ function hoursView() {
 
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }

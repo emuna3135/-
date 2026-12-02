@@ -825,6 +825,11 @@ def privacy_page():
     return _public_page("privacy.html")
 
 
+@app.get("/subprocessors")
+def subprocessors_page():
+    return _public_page("subprocessors.html")
+
+
 @app.get("/terms")
 def terms_page():
     return _public_page("terms.html")
@@ -2044,6 +2049,90 @@ def list_agreements(company_id: str, user: User = Depends(current_user), db: Ses
         out.append({"id": r.id, "name": meta.get("name", ""), "ext": r.ext, "size": r.size,
                     "created_at": r.created_at.isoformat() if r.created_at else None})
     return out
+
+
+# ---------------------------------------------------------------------------
+# ניהול משתמשים, ייצוא ומחיקה של נתוני משרד, שמירת מידע (הגנת הפרטיות)
+# ---------------------------------------------------------------------------
+class RoleIn(BaseModel):
+    role: str
+
+
+class DeleteCompanyIn(BaseModel):
+    confirm_name: str
+
+
+def _owners_count(db, company_id):
+    return db.query(Membership).filter(Membership.company_id == company_id, Membership.role == "owner").count()
+
+
+@app.patch("/companies/{company_id}/members/{user_id}")
+def change_member_role(company_id: str, user_id: str, body: RoleIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_company(company_id, user, db, "admin")
+    if body.role not in authpolicy.ROLES:
+        raise HTTPException(422, "תפקיד לא תקין")
+    m = db.query(Membership).filter(Membership.user_id == user_id, Membership.company_id == company_id).first()
+    if not m:
+        raise HTTPException(404, "המשתמשת לא נמצאה במשרד")
+    if m.role == "owner" and body.role != "owner" and _owners_count(db, company_id) <= 1:
+        raise HTTPException(409, "אי אפשר להוריד את הבעלים האחרונה של המשרד")
+    m.role = body.role
+    audit(db, user.id, company_id, "change_role", "user", user_id, f"role={body.role}")
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/companies/{company_id}/export")
+def export_company(company_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """ייצוא כל נתוני המשרד (עיון / מעבר למערכת אחרת / סיום התקשרות). בעלים בלבד. כולל נתונים אישיים: לשמור בזהירות."""
+    require_company(company_id, user, db, "admin")
+    comp = db.get(Company, company_id)
+    out = {"exported_at": datetime.datetime.utcnow().isoformat() + "Z", "company": {"name": comp.name, "tax_id": comp.tax_id},
+           "employees": [], "employee_years": [], "paystubs": [], "rules": [], "agreements": []}
+    for e in db.query(Employee).filter(Employee.company_id == company_id).all():
+        out["employees"].append({"id": e.id, **unseal(db, company_id, e.payload_enc)})
+    for y in db.query(EmployeeYear).filter(EmployeeYear.company_id == company_id).all():
+        out["employee_years"].append({"employee_id": y.employee_id, "year": y.year, **unseal(db, company_id, y.payload_enc)})
+    for ps in db.query(PaystubV2).filter(PaystubV2.company_id == company_id).all():
+        out["paystubs"].append(unseal(db, company_id, ps.payload_enc))
+    for r in db.query(CompanyRule).filter(CompanyRule.company_id == company_id).all():
+        out["rules"].append({"topic": r.topic, "version": r.version, "active": r.active, **unseal(db, company_id, r.payload_enc)})
+    out["agreements"] = _agreements(db, company_id)
+    audit(db, user.id, company_id, "export_company", "company", company_id, f"employees={len(out['employees'])}")
+    db.commit()
+    return Response(json.dumps(out, ensure_ascii=False, default=str).encode("utf-8"), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="company-export.json"'})
+
+
+@app.delete("/companies/{company_id}")
+def delete_company(company_id: str, body: DeleteCompanyIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """מחיקה מלאה ובלתי הפיכה של כל נתוני המשרד. בעלים בלבד, ורק עם הקלדת שם המשרד המדויק. יומן הפעולות נשמר."""
+    require_company(company_id, user, db, "admin")
+    comp = db.get(Company, company_id)
+    if body.confirm_name.strip() != comp.name:
+        raise HTTPException(422, "שם המשרד שהוקלד אינו תואם. לא נמחק דבר")
+    for model in (EmployeeYear, Cumulative, PaystubV2, Paystub, Employee, Document, Proposal, CompanyRule, ParamOverride,
+                  CompanyProfile, CompanyKey, Membership):
+        db.query(model).filter(model.company_id == company_id).delete(synchronize_session=False)
+    audit(db, user.id, company_id, "delete_company", "company", company_id)
+    db.delete(comp)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/admin/purge-leads")
+def purge_leads(request: Request, older_than_days: int = Query(365, ge=30, le=3650), db: Session = Depends(get_db)):
+    """מחיקת לידים ישנים (צמצום מידע). כבוי עד שמוגדר ADMIN_TOKEN."""
+    import hmac
+    token = os.getenv("ADMIN_TOKEN", "")
+    if not token:
+        raise HTTPException(404, "לא נמצא")
+    if not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token):
+        raise HTTPException(403, "אין הרשאה")
+    cutoff = datetime.datetime.utcnow() - datetime.timedelta(days=older_than_days)
+    n = db.query(Lead).filter(Lead.created_at < cutoff).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted": n}
 
 
 class AssistantIn(BaseModel):
