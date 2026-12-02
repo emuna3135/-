@@ -384,7 +384,7 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
+const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
   const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
@@ -1354,6 +1354,15 @@ function sourcesView() {
 }
 
 
+function coverageView() {
+  const box = h("div", {}, h("p", {}, "טוענת…"));
+  api("GET", "/coverage").then(c => {
+    const sec = (title, items, cls) => h("section", { class: "card" }, h("h3", {}, title), h("ul", { class: cls || "" }, items.map(x => h("li", {}, x))));
+    box.replaceChildren(sec("מחושב", c.computed), sec("נדרש טיפול ידני", c.manual, "unres"), sec("עוד לא נבנה", c.not_built, "unres"));
+  }).catch(e => box.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)));
+  return shell("coverage", "מה מחושב ומה לא", h("div", {}, h("p", {}, "רשימה כנה של מה שהמערכת עושה, מה שהיא משאירה לחשבת, ומה שעוד לא קיים. כל חישוב כאן עדיין דורש אימות מול תלושים של חשבת שכר."), box));
+}
+
 /* ---------- משוב ---------- */
 function accountingView() {
   const KEY = "acct_export_" + (state.companyId || "");
@@ -1685,7 +1694,7 @@ function hoursView() {
 
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }

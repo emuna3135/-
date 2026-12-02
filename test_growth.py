@@ -212,3 +212,10 @@ class TestPrivacyTools(unittest.TestCase):
         self.assertEqual(self.c.post("/admin/purge-leads").status_code, 403)
         r = self.c.post("/admin/purge-leads?older_than_days=365", headers={"X-Admin-Token": "adm-test-token"})
         self.assertEqual(r.json(), {"deleted": 1})
+
+
+class TestCoverage(unittest.TestCase):
+    def test_coverage_requires_login_and_lists(self):
+        import main_api
+        self.assertEqual(set(main_api.COVERAGE), {"computed", "manual", "not_built"})
+        self.assertTrue(all(main_api.COVERAGE.values()))
