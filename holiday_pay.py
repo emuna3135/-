@@ -34,7 +34,7 @@ def holiday_pay(avg_daily_wage, seniority_months, unexcused_absence_adjacent, wo
     pay = r2(w)
     if worked_on_holiday:
         if hours_worked is None or avg_hourly_wage is None:
-            return item(None, MANUAL, "עבודה בחג: נדרשים שעות ושכר שעתי לחישוב 250%")
+            return item(None, MANUAL, "עבודה בחג: נדרשים שעות ושכר שעתי לחישוב 150%")
         work = r2(D(str(hours_worked)) * D(str(avg_hourly_wage)) * WORK_ON_HOLIDAY_MULTIPLIER)
         return item(work, ACCOUNTANT, "עבודה בחג 150% (תוספת 50%, ללא דמי חג) לפי צו השמירה; ענפים אחרים עשויים להיות שונים. " + NOTE)
     return item(pay, ACCOUNTANT, "דמי חג = שכר יום ממוצע. " + NOTE)
