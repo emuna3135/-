@@ -31,6 +31,13 @@ class TestGarnishment(unittest.TestCase):
     def test_unknown_family_manual(self):
         self.assertIsNone(g.garnishable(8000, "x")["value"])
 
+    def test_age_25_54_table(self):
+        r = g.garnishable(10000, "single", age_group="25_54")
+        self.assertEqual(r["value"], D("7924.00"))
+
+    def test_unsupported_age_group_manual(self):
+        self.assertIsNone(g.garnishable(10000, "single", age_group="20_24")["value"])
+
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             g.garnishable(-1, "single")

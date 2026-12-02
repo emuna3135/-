@@ -1282,6 +1282,7 @@ class GarnishIn(BaseModel):
     family: str = Field(max_length=40)
     period: str = Field("monthly", pattern="^(monthly|daily)$")
     alimony: bool = False
+    age_group: str = Field("55_retirement", max_length=20)
 
 
 class LoanBenefitIn(BaseModel):
@@ -1356,7 +1357,7 @@ def coverage(user: User = Depends(current_user)):
 @app.post("/garnishment/calc")
 def garnishment_calc(body: GarnishIn, user: User = Depends(current_user)):
     try:
-        r = garnishment.garnishable(body.net, body.family, body.period, body.alimony)
+        r = garnishment.garnishable(body.net, body.family, body.period, body.alimony, body.age_group)
     except ValueError as e:
         raise HTTPException(422, str(e))
     return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}

@@ -32,5 +32,16 @@ class TestHolidayPay(unittest.TestCase):
             h.holiday_pay(-1, 12, False)
 
 
+class TestHolidayDays(unittest.TestCase):
+    def test_general_nine(self):
+        self.assertEqual(h.holiday_days_per_year("general")["value"], 9)
+
+    def test_construction_ten(self):
+        self.assertEqual(h.holiday_days_per_year("construction")["value"], 10)
+
+    def test_unknown_sector_manual(self):
+        self.assertEqual(h.holiday_days_per_year("x")["status"], "נדרש טיפול ידני")
+
+
 if __name__ == "__main__":
     unittest.main()
