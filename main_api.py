@@ -2040,7 +2040,7 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         rc = absences.reserve_claim(body.year, body.reserve_income_3m, body.reserve_days, salary_for_days)
         res["reserve_claim"] = {"value": float(rc["value"]) if rc["value"] is not None else None,
                                 "status": rc["status"], "note": rc["note"]}
-        res["flags"].append("מילואים: השכר ששולם אינו משתנה; יש להגיש תביעת החזר לביטוח לאומי (ראו reserve_claim)")
+        res["flags"].append("מילואים: השכר ששולם אינו משתנה; יש להגיש תביעת החזר לביטוח לאומי (הסכום מופיע בתוצאה)")
         if rc["value"] is not None and float(rc["value"]) > salary_for_days:
             res["flags"].append("מילואים: התגמול המחושב גבוה מהשכר ששולם לימי השירות; לבדוק אם יש להשלים לעובד את ההפרש (לא חושב כאן)")
     ex = {k: getattr(body, k) for k in ("worked", "vacation", "sick", "payment", "regular_hour_value") if getattr(body, k) not in (None, "")}

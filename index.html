@@ -387,7 +387,7 @@ function enrollView() {
 const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["balrep", "דוח יתרות"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
-  const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
+  const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["month", "נתוני חודש"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
     h("details", { open: NAV.some(([k]) => k === view) ? true : false }, h("summary", { class: "nav" }, "עוד"), NAV.map(navBtn))];
   return h("div", { class: "app" },
     h("nav", { class: "rail", "aria-label": "ניווט ראשי" },
@@ -1741,9 +1741,83 @@ function hoursView() {
     form, out));
 }
 
+/* ---------- נתוני חודש לעובד: הזנה, חישוב, דוח תיקון רטרואקטיבי ובדיקת שלמות היומן ---------- */
+function monthView() {
+  const out = h("div", { "aria-live": "polite" });
+  const tools = h("div", { "aria-live": "polite" });
+  const now = new Date();
+  const empSel = h("select", {}, h("option", { value: "" }, "טוענת עובדים…"));
+  const num = (v, extra) => h("input", Object.assign({ type: "number", min: "0", step: "any", inputmode: "decimal", value: v }, extra || {}));
+  const yr = num(String(now.getFullYear()), { min: "2020", max: "2100", step: "1" });
+  const mo = num(String(now.getMonth() + 1), { min: "1", max: "12", step: "1" });
+  const f = { ot_hours_125: num("0"), ot_hours_150: num("0"), bonus: num("0"), sick_days: num("0", { max: "31", step: "1" }),
+    unpaid_days: num("0", { max: "31", step: "1" }), unpaid_divisor: num("", { max: "31", step: "1", placeholder: "30 או 25" }),
+    reserve_days: num("0", { max: "31", step: "1" }), reserve_income_3m: num("", { placeholder: "ברוטו 3 חודשים לפני השירות" }) };
+  api("GET", cp("/employees")).then(list => {
+    empSel.replaceChildren(h("option", { value: "" }, "בחרי עובד"), ...list.map(e => h("option", { value: e.id }, e.full_name + " (" + e.id_number_masked + ")")));
+  }).catch(e => out.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)));
+  const lab = (t, i) => h("label", {}, t, i);
+  const line = (label, it) => h("tr", {}, h("td", {}, label), h("td", {}, h("span", { class: "num" }, it.value == null ? "—" : fmt(it.value))),
+    h("td", {}, h("span", { class: "s-" + (STATUS_CLS[it.status] || "bad") }, h("span", { class: "chip" }, it.status)), h("p", {}, it.note || "")));
+  const body = () => {
+    const b = { year: Number(yr.value), month: Number(mo.value) };
+    ["ot_hours_125", "ot_hours_150", "bonus"].forEach(k => { b[k] = Number(f[k].value || 0); });
+    ["sick_days", "unpaid_days", "reserve_days"].forEach(k => { b[k] = Math.floor(Number(f[k].value || 0)); });
+    if (f.unpaid_divisor.value) b.unpaid_divisor = Number(f.unpaid_divisor.value);
+    if (f.reserve_income_3m.value) b.reserve_income_3m = Number(f.reserve_income_3m.value);
+    return b;
+  };
+  const calc = async () => {
+    tools.replaceChildren();
+    if (!empSel.value) { out.replaceChildren(h("div", { class: "err", role: "alert" }, "בחרי עובד")); return; }
+    out.replaceChildren(h("p", {}, "מחשבת…"));
+    try {
+      const r = await api("POST", cp("/employees/" + empSel.value + "/calculate"), body());
+      const unres = (r.unresolved || []).length ? [h("div", { class: "err", role: "alert" }, "נדרש טיפול ידני: " + r.unresolved.map(u => (u.name || u.key || JSON.stringify(u))).join(", "))] : [];
+      const absRows = (r.absences || []).filter(a => a.value);
+      const abs = absRows.length ? [h("section", { class: "card" }, h("h4", {}, "התאמות להיעדרויות"),
+        h("table", { class: "t" }, h("tbody", {}, absRows.map(a => line({ sick: "ימי מחלה", unpaid: "חל\"ת" }[a.kind] || a.kind, a)))))] : [];
+      const rc = r.reserve_claim ? [h("section", { class: "card" }, h("h4", {}, "מילואים: תביעת החזר מביטוח לאומי"),
+        h("table", { class: "t" }, h("tbody", {}, line("סכום לתביעה", r.reserve_claim))))] : [];
+      out.replaceChildren(h("h3", {}, r.emp_name + " · " + r.period), ...unres,
+        h("section", { class: "card" }, h("h4", {}, "תוצאה"), h("table", { class: "t" }, h("tbody", {},
+          h("tr", {}, h("td", {}, "ברוטו"), h("td", {}, h("span", { class: "num" }, r.gross == null ? "—" : fmt(r.gross)))),
+          h("tr", {}, h("td", {}, "נטו לתשלום"), h("td", {}, h("span", { class: "num" }, r.net == null ? "—" : fmt(r.net))))))),
+        ...abs, ...rc,
+        h("section", { class: "card" }, h("h4", {}, "הערות ומקורות"), h("ul", {}, (r.flags || []).map(x => h("li", {}, x)))),
+        h("p", {}, h("button", { type: "button", class: "linkish", onclick: () => render("showcalc") }, "לפירוט מלא שורה אחרי שורה")));
+    } catch (e) { out.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
+  };
+  const retro = async () => {
+    if (!empSel.value) { tools.replaceChildren(h("div", { class: "err", role: "alert" }, "בחרי עובד")); return; }
+    try {
+      const r = await api("GET", cp("/employees/" + empSel.value + "/retro?year=" + yr.value + "&month=" + mo.value));
+      tools.replaceChildren(h("section", { class: "card" }, h("h4", {}, "מה השתנה בין שתי הגרסאות האחרונות"),
+        r.changes.length ? h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["שדה", "קודם", "חדש", "הפרש"].map(c => h("th", {}, c)))),
+          h("tbody", {}, r.changes.map(c => h("tr", {}, h("td", {}, ITEM_LABELS[c.field] || c.field), h("td", {}, c.old == null ? "—" : fmt(c.old)), h("td", {}, c.new == null ? "—" : fmt(c.new)), h("td", {}, c.diff == null ? "—" : fmt(c.diff)))))) : h("p", {}, "אין הבדלים."),
+        r.stale_months.length ? h("div", { class: "unres", role: "alert" }, "חודשים שיש לחשב מחדש: " + r.stale_months.map(m => m.month + "/" + m.year).join(", ") + ". " + r.note) : h("p", {}, "אין חודשים מאוחרים שדורשים חישוב מחדש.")));
+    } catch (e) { tools.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
+  };
+  const verify = async () => {
+    try {
+      const r = await api("GET", cp("/audit-log/verify"));
+      tools.replaceChildren(h("div", { class: r.ok ? "card" : "unres", role: r.ok ? "status" : "alert" },
+        h("strong", {}, r.ok ? "היומן תקין: " : "נמצאה בעיה ביומן: "), r.reason + " (נבדקו " + r.checked + " רשומות" + (r.broken_at ? ", ברשומה " + r.broken_at : "") + "). " + (r.note || "")));
+    } catch (e) { tools.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
+  };
+  return shell("month", "נתוני חודש", h("div", {},
+    h("p", {}, "מזינים את נתוני החודש לעובד אחד ומחשבים. ימי מחלה מחושבים לפי חוק דמי מחלה, וחל\"ת דורש מחלק יומי (30 או 25), אחרת הוא נשאר לטיפול ידני. במילואים המעסיק משלם ותובע החזר, ולכן צריך את הברוטו של 3 החודשים שלפני השירות."),
+    h("div", { class: "row2" }, lab("עובד", empSel), lab("שנה", yr), lab("חודש", mo)),
+    h("div", { class: "row2" }, lab("שעות נוספות 125%", f.ot_hours_125), lab("שעות נוספות 150%", f.ot_hours_150), lab("בונוס", f.bonus)),
+    h("div", { class: "row2" }, lab("ימי מחלה", f.sick_days), lab("ימי חל\"ת", f.unpaid_days), lab("מחלק יומי לחל\"ת", f.unpaid_divisor)),
+    h("div", { class: "row2" }, lab("ימי מילואים", f.reserve_days), lab("ברוטו 3 חודשים לפני השירות", f.reserve_income_3m)),
+    h("p", {}, h("button", { type: "button", onclick: calc }, "חישוב"), " ", h("button", { type: "button", class: "linkish", onclick: retro }, "מה השתנה מהחישוב הקודם"), " ", h("button", { type: "button", class: "linkish", onclick: verify }, "בדיקת שלמות היומן")),
+    out, tools));
+}
+
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, balrep: balancesReportView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, month: monthView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, balrep: balancesReportView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }
