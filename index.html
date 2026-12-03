@@ -1646,7 +1646,7 @@ function showCalcView() {
     const manual = (r.unresolved || []).length ? h("div", { class: "err", role: "alert" }, "נדרש טיפול ידני: " + r.unresolved.map(u => (u.name || u.key || JSON.stringify(u))).join(", ")) : null;
     out.replaceChildren(
       h("h3", {}, r.emp_name + " · " + r.period),
-      manual,
+      ...(manual ? [manual] : []),
       h("section", { class: "card" }, h("h4", {}, "1. שכר ברוטו"),
         h("table", { class: "t" }, h("tbody", {},
           row("ברוטו", r.gross), row("שעות נוספות", r.overtime_pay), row("בונוס", r.bonus), row("חייב במס", r.taxable), row("בסיס פנסיה", r.pension_base)))),
