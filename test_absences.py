@@ -38,6 +38,18 @@ class TestAbsences(unittest.TestCase):
         s, _ = a.adjust_base_salary(9000, unpaid_days=1)
         self.assertIsNone(s)
 
+    def test_reserve_claim_within_bounds(self):
+        r = a.reserve_claim(2026, 27000, 5, 1500)   # 27000/90 = 300 -> מינימום 328.76 לפי הפרמטרים
+        self.assertIsNotNone(r["value"])
+        self.assertGreaterEqual(r["value"], D("1643.80"))
+
+    def test_reserve_zero_days(self):
+        self.assertEqual(a.reserve_claim(2026, 27000, 0, 0)["value"], D("0.00"))
+
+    def test_reserve_bad_days(self):
+        with self.assertRaises(ValueError):
+            a.reserve_claim(2026, 27000, 40, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

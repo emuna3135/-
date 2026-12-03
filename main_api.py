@@ -1855,6 +1855,8 @@ class CalcFromCardIn(BaseModel):
     sick_days: int = Field(0, ge=0, le=31)             # ימי מחלה רצופים בחודש (עובד חודשי)
     unpaid_days: int = Field(0, ge=0, le=31)           # ימי חל"ת בחודש
     unpaid_divisor: Optional[float] = Field(None, gt=0, le=31)   # מחלק יומי לחל"ת (30/25); ללא: טיפול ידני
+    reserve_days: int = Field(0, ge=0, le=31)          # ימי שירות מילואים בחודש (עובד חודשי: המעסיק משלם ותובע החזר)
+    reserve_income_3m: Optional[float] = Field(None, ge=0)   # ברוטו ב-3 החודשים שלפני השירות (נדרש כשיש ימי מילואים)
     manual_income_tax: Optional[float] = None
     coordination_rate: Optional[float] = Field(None, ge=0, le=0.5)   # אישור תיאום מס: שיעור ניכוי קבוע מהאישור
     prev_cum_taxable: Optional[float] = None
@@ -1952,6 +1954,14 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         res["absences"] = [{"kind": l["kind"], "value": float(l["value"]), "status": l["status"], "note": l["note"]}
                            for l in absence_lines]
         res["flags"].append("שכר הבסיס הותאם להיעדרויות (מחלה/חל\"ת); בסיס הפנסיה נגזר מהשכר המותאם, יש לאשר מול הסכם ההעסקה")
+    if body.reserve_days:
+        if body.reserve_income_3m is None:
+            raise HTTPException(422, "ימי מילואים: חסר סכום הברוטו ב-3 החודשים שלפני השירות")
+        salary_for_days = float(base_for_month) / 30 * body.reserve_days
+        rc = absences.reserve_claim(body.year, body.reserve_income_3m, body.reserve_days, salary_for_days)
+        res["reserve_claim"] = {"value": float(rc["value"]) if rc["value"] is not None else None,
+                                "status": rc["status"], "note": rc["note"]}
+        res["flags"].append("מילואים: השכר ששולם אינו משתנה; יש להגיש תביעת החזר לביטוח לאומי (ראו reserve_claim)")
     ex = {k: getattr(body, k) for k in ("worked", "vacation", "sick", "payment", "regular_hour_value") if getattr(body, k) not in (None, "")}
     if ex:
         res["payslip_extras"] = ex

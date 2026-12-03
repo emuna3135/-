@@ -8,12 +8,17 @@
 המקור ליום של עובד חודשי (חלוקה ב-30) לא נקרא כנוסח רשמי כאן.
 חל"ת (חופשה ללא תשלום): אין כאן מקור רשמי למחלק היומי. ללא divisor מפורש מחזיר MANUAL; עם divisor (לרוב 30 או 25, לפי הסכם
 העסקה) מחזיר ACCOUNTANT.
-מילואים: התגמול משולם דרך המעסיק ומוחזר ע"י הביטוח הלאומי; ראו ni_benefits.reserve_*; אינו מוזן כאן.
+מילואים (נוסף 3.12.2026): לפי ביטוח לאומי (btl.gov.il/benefits/Reserve_Service, TagmulZacay.aspx, מ-1.1.2026): לעובד חודשי המעסיק משלם;
+תגמול ליום = ברוטו ב-3 החודשים שלפני השירות / 90, בין מינימום ליום 328.76 למקסימום ליום 1,730.33; התגמול נחשב כשכר עבודה
+(ניכוי ב"ל, בריאות ומס הכנסה כמו מהכנסה מעבודה, והפקדות פנסיה של המעסיק ממשיכות), והמעסיק מגיש תביעה להחזר. לכן בתלוש של עובד חודשי
+השכר הכולל אינו משתנה (המעסיק משלם כאילו עבד), והפונקציה מחשבת את סכום תביעת ההחזר מהביטוח הלאומי. תיקון בחוק שחל על שירות שמ-1.5.2025
+משנה את חישוב התגמול לשכירים; נוסחו לא נקרא, ולכן הסטטוס נשאר "עפ"י רואת חשבון".
 """
 from decimal import Decimal as D
 
 from engine import ACCOUNTANT, MANUAL, item, r2
 from labor_rules import sick_pay_percent
+from ni_benefits import reserve_pay_period
 
 DAYS_IN_MONTH_FOR_DAILY = D(30)
 SICK_NOTE = "ימי מחלה רצופים בחודש: יום 1 ללא תשלום, 2-3 מחצית, 4+ מלא (חוק דמי מחלה §2(א)); שכר יומי = חודשי/30"
@@ -64,3 +69,21 @@ def adjust_base_salary(monthly_salary, sick_days=0, unpaid_days=0, unpaid_diviso
     if not ok:
         return None, lines
     return r2(max(s - total, D(0))), lines
+
+
+def reserve_claim(year, income_3m_total, service_days, salary_paid_for_period):
+    """תביעת החזר מהביטוח הלאומי לעובד חודשי שהמעסיק שילם לו שכר רגיל בתקופת שירות מילואים.
+    מחזיר: תגמול לתקופה (לפי ni_benefits.reserve_pay_period) והפרש מול השכר ששולם (ההפרש בין השכר לתגמול)."""
+    n = int(service_days)
+    if n < 0 or n > 31:
+        raise ValueError("ימי שירות לא תקינים")
+    if n == 0:
+        return item(D("0.00"), ACCOUNTANT, "אין ימי מילואים")
+    comp = reserve_pay_period(year, income_3m_total, n)
+    if comp["value"] is None:
+        return item(None, MANUAL, comp["note"])
+    diff = D(str(salary_paid_for_period)) - comp["value"]
+    return item(comp["value"], ACCOUNTANT,
+                f"תגמול {n} ימי מילואים = הכנסה ב-3 חודשים/90 x ימים, בין מינימום למקסימום ליום (ביטוח לאומי 2026). "
+                f"השכר ששולם לתקופה {r2(D(str(salary_paid_for_period)))}; הפרש {r2(diff)}. המעסיק תובע החזר. "
+                "תיקון חוק לשירות מ-1.5.2025 לא נקרא: לאשר מול הביטוח הלאומי")

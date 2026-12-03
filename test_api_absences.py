@@ -45,6 +45,14 @@ class TestApiAbsences(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["absences"][1]["value"], 600.0)
 
+    def test_reserve_days_need_income(self):
+        self.assertEqual(self.calc(reserve_days=5).status_code, 422)
+
+    def test_reserve_claim_returned(self):
+        r = self.calc(reserve_days=5, reserve_income_3m=27000)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertGreater(r.json()["reserve_claim"]["value"], 1600)
+
 
 if __name__ == "__main__":
     unittest.main()
