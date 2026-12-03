@@ -441,6 +441,13 @@ function basisNodes(list) {
     b.ref ? h("div", {}, "אסמכתא: ", b.ref) : null,
     b.url ? h("div", {}, h("a", { href: b.url, target: "_blank", rel: "noopener noreferrer" }, "פתיחת המקור")) : null))));
 }
+/* היעדרויות ומילואים: מוצג רק כשהחישוב כולל אותם */
+function absenceBox(r) {
+  const lines = (r.absences || []).filter(l => l.value).map(l => h("li", {}, "ניכוי " + l.kind + ": ", h("span", { class: "num" }, fmt(l.value)), " · " + l.status + " · " + l.note));
+  const rc = r.reserve_claim;
+  if (rc) lines.push(h("li", {}, "מילואים: ", rc.value == null ? null : h("span", { class: "num" }, fmt(rc.value)), " · " + rc.status + " · " + rc.note));
+  return lines.length ? h("div", { class: "flags" }, h("strong", {}, "היעדרויות בחודש:"), h("ul", {}, lines)) : null;
+}
 function slipView(r) {
   const rows = Object.entries(r.items || {}).map(([k, v]) => {
     const s = statusInfo(v.status);
@@ -458,6 +465,7 @@ function slipView(r) {
       h("table", { class: "ledger" }, h("thead", {}, h("tr", {}, h("th", {}, "רכיב וסטטוס (לחצי להסבר)"))),
         h("tbody", {}, h("tr", { class: "line" }, h("td", {}, h("div", { style: "display:flex;justify-content:space-between;padding:13px 20px" }, h("span", {}, "ברוטו"), h("span", { class: "amt num" }, fmt(r.gross))))), rows)),
       h("div", { class: "net" }, h("span", {}, "נטו לתשלום"), r.net == null ? h("span", { class: "big" }, "לא חושב") : h("span", { class: "big num" }, fmt(r.net)))),
+    absenceBox(r),
     r.unresolved && r.unresolved.length ? h("div", { class: "unres", role: "alert" }, h("strong", {}, "דורש טיפול ידני לפני שימוש בתלוש:"), h("ul", {}, r.unresolved.map(u => h("li", {}, u)))) : null,
     r.flags && r.flags.length ? h("div", { class: "flags" }, h("strong", {}, "שימי לב:"), h("ul", {}, r.flags.map(x => h("li", {}, x)))) : null);
 }
@@ -1647,6 +1655,7 @@ function showCalcView() {
     out.replaceChildren(
       h("h3", {}, r.emp_name + " · " + r.period),
       ...(manual ? [manual] : []),
+      ...(absenceBox(r) ? [absenceBox(r)] : []),
       h("section", { class: "card" }, h("h4", {}, "1. שכר ברוטו"),
         h("table", { class: "t" }, h("tbody", {},
           row("ברוטו", r.gross), row("שעות נוספות", r.overtime_pay), row("בונוס", r.bonus), row("חייב במס", r.taxable), row("בסיס פנסיה", r.pension_base)))),
@@ -1667,10 +1676,32 @@ function showCalcView() {
     try { draw(await api("GET", cp("/employees/" + empSel.value + "/calculation?year=" + yr.value + "&month=" + mo.value))); }
     catch (e) { out.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
   };
+  /* חישוב מחדש עם היעדרויות. הגרסה הקודמת נשמרת (דוח תיקון רטרואקטיבי) */
+  const absIn = {};
+  const num = (name, label, attrs) => h("label", {}, label, (absIn[name] = h("input", Object.assign({ type: "number", min: "0", step: "0.01" }, attrs || {}))));
+  const wtype = h("select", {}, h("option", { value: "monthly" }, "עובד חודשי"), h("option", { value: "daily_hourly" }, "עובד יומי / שעתי"));
+  const absMsg = h("div", { "aria-live": "polite" });
+  const absForm = h("details", {}, h("summary", {}, "חישוב החודש עם היעדרויות (מחלה, חל\"ת, מילואים)"),
+    h("form", { onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (!empSel.value) { absMsg.replaceChildren(h("div", { class: "err", role: "alert" }, "בחרי עובד")); return; }
+      const body = { year: Number(yr.value), month: Number(mo.value), reserve_worker_type: wtype.value };
+      Object.entries(absIn).forEach(([k, i]) => { if (i.value !== "") body[k] = Number(i.value); });
+      absMsg.replaceChildren(h("p", {}, "מחשבת…"));
+      try { await api("POST", cp("/employees/" + empSel.value + "/calculate"), body); absMsg.replaceChildren(h("div", { class: "info" }, "החישוב נשמר.")); await go(); }
+      catch (e) { absMsg.replaceChildren(h("div", { class: "err", role: "alert" }, e.message)); }
+    } },
+      h("p", { class: "muted" }, "החישוב מחליף את תוצאת החודש (הקודמת נשמרת). בונוס, שעות נוספות ונתונים חודשיים אחרים צריך להזין שוב."),
+      h("div", { class: "row2" }, num("bonus", "בונוס (₪)"), num("ot_hours_125", "שעות 125%"), num("ot_hours_150", "שעות 150%")),
+      h("div", { class: "row2" }, num("sick_days", "ימי מחלה רצופים", { step: "1" }), num("unpaid_days", "ימי חל\"ת", { step: "1" }), num("unpaid_divisor", "מחלק יומי לחל\"ת (30/25)")),
+      h("div", { class: "row2" }, num("reserve_days", "ימי מילואים", { step: "1" }), num("reserve_income_3m", "ברוטו ב-3 החודשים שלפני השירות (₪)"), h("label", {}, "סוג עובד למילואים", wtype)),
+      h("div", { class: "row2" }, num("reserve_counted_days", "יומי/שעתי: ימים שנספרים לסף 75", { step: "1" }), num("reserve_worked_pay", "יומי/שעתי: שכר בעד העבודה בפועל (₪)")),
+      h("button", { type: "submit" }, "חישוב מחדש"), absMsg));
+
   return shell("showcalc", "הצג חישוב", h("div", {},
     h("p", {}, "כל התהליך של תלוש אחד, שלב אחרי שלב. לכל שורה מופיעים הסטטוס, ההסבר והחוק. אפשר לתקן ידנית רק ניכוי, עם סיבה, והתיקון נרשם ביומן."),
     h("div", { class: "row2" }, h("label", {}, "עובד", empSel), h("label", {}, "שנה", yr), h("label", {}, "חודש", mo)),
-    h("button", { type: "button", onclick: go }, "הצג חישוב"), out));
+    h("button", { type: "button", onclick: go }, "הצג חישוב"), absForm, out));
 }
 
 

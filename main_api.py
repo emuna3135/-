@@ -23,6 +23,7 @@ import holiday_pay
 import late_wage
 import grossup
 import absences
+import ni_benefits
 import retro
 import auditchain
 import balances
@@ -1898,6 +1899,9 @@ class CalcFromCardIn(BaseModel):
     unpaid_divisor: Optional[float] = Field(None, gt=0, le=31)   # מחלק יומי לחל"ת (30/25); ללא: טיפול ידני
     reserve_days: int = Field(0, ge=0, le=31)          # ימי שירות מילואים בחודש (עובד חודשי: המעסיק משלם ותובע החזר)
     reserve_income_3m: Optional[float] = Field(None, ge=0)   # ברוטו ב-3 החודשים שלפני השירות (נדרש כשיש ימי מילואים)
+    reserve_worker_type: str = Field("monthly", pattern="^(monthly|daily_hourly)$")
+    reserve_counted_days: Optional[int] = Field(None, ge=0, le=93)   # יומי/שעתי: ימים שנספרים לסף 75 ב-3 החודשים שלפני השירות
+    reserve_worked_pay: Optional[float] = Field(None, ge=0)          # יומי/שעתי: השכר בעד העבודה בפועל בחודש (בלי ימי המילואים)
     manual_income_tax: Optional[float] = None
     coordination_rate: Optional[float] = Field(None, ge=0, le=0.5)   # אישור תיאום מס: שיעור ניכוי קבוע מהאישור
     prev_cum_taxable: Optional[float] = None
@@ -1942,6 +1946,35 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         pts = pts or 0.0
     base_for_month = body.base_salary or d["base_salary"]
     absence_lines = None
+    if mode == "daily" and (body.sick_days or body.unpaid_days):
+        raise HTTPException(422, "עובד יומי: ניכוי מחלה/חל\"ת מחושב כאן רק לעובד חודשי; יש להזין ימי עבודה בפועל ולטפל ידנית")
+    reserve_info = None
+    if body.reserve_days and body.reserve_worker_type == "daily_hourly":
+        if body.sick_days or body.unpaid_days or body.ot_hours_125 or body.ot_hours_150:
+            raise HTTPException(422, "מילואים לעובד יומי/שעתי יחד עם שעות נוספות, מחלה או חל\"ת: טיפול ידני")
+        if body.reserve_counted_days is None:
+            raise HTTPException(422, "עובד יומי/שעתי: חסר מספר הימים שנספרים לסף 75")
+        via = ni_benefits.reserve_via_employer("hourly", body.reserve_counted_days)
+        if not via["value"]:
+            reserve_info = {"value": None, "status": via["status"],
+                            "note": "התגמול משולם ישירות מהביטוח הלאומי ואינו נכלל בתלוש: " + via["note"]}
+        else:
+            if body.reserve_income_3m is None:
+                raise HTTPException(422, "ימי מילואים: חסר סכום הברוטו ב-3 החודשים שלפני השירות")
+            comp = ni_benefits.reserve_pay_period(body.year, body.reserve_income_3m, body.reserve_days)
+            if comp["value"] is None:
+                raise HTTPException(422, comp["note"])
+            if mode == "daily":
+                raise HTTPException(422, f"תגמול המילואים {comp['value']} ₪ משולם דרך המעסיק; שילובו בניכוי המס היומי: טיפול ידני")
+            if body.reserve_worked_pay is None:
+                raise HTTPException(422, "חסר השכר בעד העבודה בפועל בחודש (reserve_worked_pay; אפשר 0)")
+            base_for_month = float(Decimal(str(body.reserve_worked_pay)) + comp["value"])
+            reserve_info = {"value": float(comp["value"]), "status": absences.ACCOUNTANT,
+                            "note": f"{via['note']}. תגמול {body.reserve_days} ימים נכלל בשכר כשכר עבודה "
+                                    f"(שכר בעבודה בפועל {body.reserve_worked_pay:.2f}); המעסיק תובע החזר מהביטוח הלאומי. "
+                                    "תיקון חוק לשירות מ-1.5.2025 לא נקרא: לאשר מול הביטוח הלאומי"}
+    elif body.reserve_days and mode == "daily":
+        raise HTTPException(422, "עובד יומי: יש לבחור סוג עובד יומי/שעתי לחישוב המילואים")
     if body.sick_days or body.unpaid_days:
         adj, absence_lines = absences.adjust_base_salary(base_for_month, body.sick_days, body.unpaid_days,
                                                          body.unpaid_divisor)
@@ -1995,14 +2028,19 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         res["absences"] = [{"kind": l["kind"], "value": float(l["value"]), "status": l["status"], "note": l["note"]}
                            for l in absence_lines]
         res["flags"].append("שכר הבסיס הותאם להיעדרויות (מחלה/חל\"ת); בסיס הפנסיה נגזר מהשכר המותאם, יש לאשר מול הסכם ההעסקה")
-    if body.reserve_days:
+    if reserve_info:
+        res["reserve_claim"] = reserve_info
+        res["flags"].append("מילואים (יומי/שעתי): " + reserve_info["note"])
+    elif body.reserve_days:
         if body.reserve_income_3m is None:
             raise HTTPException(422, "ימי מילואים: חסר סכום הברוטו ב-3 החודשים שלפני השירות")
-        salary_for_days = float(base_for_month) / 30 * body.reserve_days
+        salary_for_days = float(body.base_salary or d["base_salary"]) / 30 * body.reserve_days
         rc = absences.reserve_claim(body.year, body.reserve_income_3m, body.reserve_days, salary_for_days)
         res["reserve_claim"] = {"value": float(rc["value"]) if rc["value"] is not None else None,
                                 "status": rc["status"], "note": rc["note"]}
         res["flags"].append("מילואים: השכר ששולם אינו משתנה; יש להגיש תביעת החזר לביטוח לאומי (ראו reserve_claim)")
+        if rc["value"] is not None and float(rc["value"]) > salary_for_days:
+            res["flags"].append("מילואים: התגמול המחושב גבוה מהשכר ששולם לימי השירות; לבדוק אם יש להשלים לעובד את ההפרש (לא חושב כאן)")
     ex = {k: getattr(body, k) for k in ("worked", "vacation", "sick", "payment", "regular_hour_value") if getattr(body, k) not in (None, "")}
     if ex:
         res["payslip_extras"] = ex

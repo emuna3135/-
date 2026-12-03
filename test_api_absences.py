@@ -53,6 +53,28 @@ class TestApiAbsences(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertGreater(r.json()["reserve_claim"]["value"], 1600)
 
+    def test_hourly_reserve_below_threshold_paid_by_btl(self):
+        base = self.calc()
+        r = self.calc(reserve_days=5, reserve_worker_type="daily_hourly", reserve_counted_days=40)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIsNone(r.json()["reserve_claim"]["value"])
+        self.assertEqual(r.json()["gross"], base.json()["gross"])
+
+    def test_hourly_reserve_via_employer_added_to_pay(self):
+        r = self.calc(reserve_days=5, reserve_worker_type="daily_hourly", reserve_counted_days=75,
+                      reserve_income_3m=36000, reserve_worked_pay=7000)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["reserve_claim"]["value"], 2000.0)   # 36000/90 x 5
+        self.assertEqual(float(r.json()["gross"]), 9000.0)
+
+    def test_hourly_reserve_missing_inputs_rejected(self):
+        kw = dict(reserve_days=5, reserve_worker_type="daily_hourly")
+        self.assertEqual(self.calc(**kw).status_code, 422)
+        self.assertEqual(self.calc(reserve_counted_days=80, **kw).status_code, 422)
+        self.assertEqual(self.calc(reserve_counted_days=80, reserve_income_3m=36000, **kw).status_code, 422)
+        self.assertEqual(self.calc(reserve_counted_days=80, reserve_income_3m=36000, reserve_worked_pay=0,
+                                   ot_hours_125=2, **kw).status_code, 422)
+
     def test_retro_report_after_recalculation(self):
         url = f"/companies/{self.cid}/employees/{self.eid}/retro?year=2026&month=2"
         # בלי גרסה שנייה: 404
