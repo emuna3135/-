@@ -22,6 +22,7 @@ import loan_benefit
 import holiday_pay
 import late_wage
 import grossup
+import absences
 import balances
 import masav
 import cost_report
@@ -1851,6 +1852,9 @@ class CalcFromCardIn(BaseModel):
     car_workplace_is_residence: bool = False
     car_gross_weight_kg: Optional[float] = Field(None, gt=0)
     base_salary: Optional[float] = Field(None, gt=0)   # חריגה חד-פעמית לחודש
+    sick_days: int = Field(0, ge=0, le=31)             # ימי מחלה רצופים בחודש (עובד חודשי)
+    unpaid_days: int = Field(0, ge=0, le=31)           # ימי חל"ת בחודש
+    unpaid_divisor: Optional[float] = Field(None, gt=0, le=31)   # מחלק יומי לחל"ת (30/25); ללא: טיפול ידני
     manual_income_tax: Optional[float] = None
     coordination_rate: Optional[float] = Field(None, ge=0, le=0.5)   # אישור תיאום מס: שיעור ניכוי קבוע מהאישור
     prev_cum_taxable: Optional[float] = None
@@ -1893,11 +1897,19 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         if pts is None and body.manual_income_tax is None:
             raise HTTPException(422, pts_note)
         pts = pts or 0.0
+    base_for_month = body.base_salary or d["base_salary"]
+    absence_lines = None
+    if body.sick_days or body.unpaid_days:
+        adj, absence_lines = absences.adjust_base_salary(base_for_month, body.sick_days, body.unpaid_days,
+                                                         body.unpaid_divisor)
+        if adj is None:
+            raise HTTPException(422, "; ".join(l["note"] for l in absence_lines if l["value"] is None))
+        base_for_month = float(adj)
     p = PaystubIn(
         emp_id_number=d["id_number"], emp_name=d["full_name"], year=body.year, month=body.month,
         birth_date=d.get("birth_date"), gender=d.get("gender"), old_age_pension=d.get("old_age_pension"), worker_type=(y or {}).get("worker_type"), origin_country=(y or {}).get("origin_country"),
         start_date=d.get("start_date"), pay_agreement=d.get("pay_agreement"),
-        base_salary=body.base_salary or d["base_salary"],
+        base_salary=base_for_month,
         ot_hours_125=body.ot_hours_125, ot_hours_150=body.ot_hours_150, bonus=body.bonus,
         tax_exempt=body.tax_exempt, credit_points=pts, locality=(y or {}).get("locality"),
         tax_mode=("fixed_rate" if body.coordination_rate is not None else mode),
@@ -1936,6 +1948,10 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         res["flags"].append(mode_note)
     if pts_note:
         res["flags"].append("נקודות זיכוי: " + pts_note)
+    if absence_lines:
+        res["absences"] = [{"kind": l["kind"], "value": float(l["value"]), "status": l["status"], "note": l["note"]}
+                           for l in absence_lines]
+        res["flags"].append("שכר הבסיס הותאם להיעדרויות (מחלה/חל\"ת); בסיס הפנסיה נגזר מהשכר המותאם, יש לאשר מול הסכם ההעסקה")
     ex = {k: getattr(body, k) for k in ("worked", "vacation", "sick", "payment", "regular_hour_value") if getattr(body, k) not in (None, "")}
     if ex:
         res["payslip_extras"] = ex
