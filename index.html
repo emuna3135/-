@@ -384,10 +384,10 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["agreements", "הסכמי שכר"], ["hours", "קליטת נוכחות"], ["accounting", "ייצוא להנהלת חשבונות"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["rules", "כללי המשרד"], ["balrep", "דוח יתרות"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"]];
+const NAV = [["month", "נתוני חודש"], ["showcalc", "הצג חישוב"], ["reports", "דיווחים לרשויות"], ["calc", "מחשבון תלוש"], ["hours", "קליטת נוכחות"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["accounting", "ייצוא להנהלת חשבונות"], ["balrep", "דוח יתרות"], ["agreements", "הסכמי שכר"], ["rules", "כללי המשרד"], ["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"], ["feedback", "משוב על המערכת"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
-  const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["calc", "חישוב"]), navBtn(["month", "נתוני חודש"]), navBtn(["showcalc", "הצג חישוב"]), navBtn(["feedback", "משוב על המערכת"]),
+  const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["upload", "1. העלאה וחישוב"]), navBtn(["review", "2. בדיקה ואישור"]), navBtn(["issue", "3. תלושים ודיווחים"]),
     h("details", { open: NAV.some(([k]) => k === view) ? true : false }, h("summary", { class: "nav" }, "עוד"), NAV.map(navBtn))];
   return h("div", { class: "app" },
     h("nav", { class: "rail", "aria-label": "ניווט ראשי" },
