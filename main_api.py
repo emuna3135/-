@@ -35,6 +35,7 @@ import params
 import sources_catalog
 import accounting_export
 import eligibility
+import employee_settings
 import import_preview
 import plans
 import assistant
@@ -386,7 +387,6 @@ class PaystubIn(BaseModel):
     month: int = Field(..., ge=1, le=12)
     base_salary: float = Field(..., gt=0)
     ot_hours_125: float = Field(0, ge=0)
-    week_type: str = Field("private", pattern="^(private|public)$")   # private: 42 ש' (182 לחודש); public: 40 ש' (173.33)
     ot_hours_150: float = Field(0, ge=0)
     week_type: str = Field("private", pattern="^(private|public)$")   # שבוע עבודה: private=42 ש' (182), public=40 ש' (173.33)
     bonus: float = Field(0, ge=0)
@@ -565,8 +565,9 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
     if p.pay_agreement:
         flags.append(f"עובד לפי הסכם: {p.pay_agreement}. רכיבי השכר לפי ההסכם (דרגה, ותק, תוספות) לא מחושבים אוטומטית. לאמת מול ההסכם (עפ\"י רואת חשבון)")
     if p.tax_exempt > 0:
-        flags.append("סכום פטור ממס: ביטוח לאומי ובריאות חושבו על הברוטו המלא. לפי תקנות 1995 אין דמי ביטוח על הכנסה פטורה ממס, "
-                     "ולכן הכלל לא ממומש; לבדוק מול רואת חשבון")
+        flags.append("סכום פטור ממס: ביטוח לאומי ובריאות חושבו על הברוטו המלא. לפי חוזר ביטוח לאומי 1460 (21.2.2019, btl.gov.il) "
+                     "פטורים מדמי ביטוח רק הרכיבים שברשימת החוזר (למשל החזר הוצאות לפי קבלות); רכיב אחר דורש אישור מראש ובכתב. "
+                     "הפטור לא ממומש בחישוב: לבדוק ולטפל ידנית")
     if p.month > 1 and eligibility.is_start_month(p.start_date, p.year, p.month) and p.prev_cum_taxable is None:
         flags.append("חודש תחילת העבודה: המצטבר מהחודשים הקודמים הוגדר אפס. לוודא בטופס 101 שלא הייתה הכנסה מתחילת השנה עד תחילת העבודה")
     if ot > 0 or p.bonus > 0:
@@ -1547,6 +1548,13 @@ class EmployeeIn(BaseModel):
     bal_sick_used: float = Field(0, ge=0)
     bal_recreation_used: float = Field(0, ge=0)
     five_day_week: bool = False
+    # הגדרות שתלויות בעסק (employee_settings.py). None = לא נבחר: החישוב מסומן לאישור או לטיפול ידני
+    week_type: Optional[str] = Field(None, pattern="^(private|public)$")
+    daily_hours_position: Optional[str] = Field(None, pattern=r"^(8|8\.6|9)$")
+    pension_base_approved: Optional[bool] = None
+    study_fund_base_approved: Optional[bool] = None
+    vacation_table_approved: Optional[bool] = None
+    receives_work_pension: Optional[bool] = None   # קצבה שאינה של ביטוח לאומי (לעובד שהתקבל מגיל 67)
 
 
 class Form101In(BaseModel):
@@ -1622,7 +1630,9 @@ _EDITABLE_EMP = {"full_name", "gender", "birth_date", "start_date", "end_date", 
                  "life_insurance_monthly", "employer_pension_rate", "employer_severance_rate", "employer_study_fund_rate",
                  "position_scope_percent", "family_name", "first_name", "street", "city", "zip", "pension_include_ot",
                  "pension_include_bonus", "is_resident", "pay_agreement", "bal_as_of", "bal_vacation_opening",
-                 "bal_vacation_used", "bal_sick_opening", "bal_sick_used", "bal_recreation_used", "five_day_week"}
+                 "bal_vacation_used", "bal_sick_opening", "bal_sick_used", "bal_recreation_used", "five_day_week",
+                 "week_type", "daily_hours_position", "pension_base_approved", "study_fund_base_approved",
+                 "vacation_table_approved", "receives_work_pension"}
 
 
 def _emp_row(db, company_id, employee_id):
@@ -1890,7 +1900,7 @@ class CalcFromCardIn(BaseModel):
     month: int = Field(..., ge=1, le=12)
     ot_hours_125: float = Field(0, ge=0)
     ot_hours_150: float = Field(0, ge=0)
-    week_type: str = Field("private", pattern="^(private|public)$")   # שבוע עבודה: private=42 ש' (182), public=40 ש' (173.33)
+    week_type: Optional[str] = Field(None, pattern="^(private|public)$")   # ריק = לפי כרטיס העובד
     bonus: float = Field(0, ge=0)
     tax_exempt: float = Field(0, ge=0)
     other_deductions: float = Field(0, ge=0)
@@ -2028,7 +2038,7 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         fixed_deductions=d.get("fixed_deductions", []),
         pension_include_ot=bool(d.get("pension_include_ot", False)),
         pension_include_bonus=bool(d.get("pension_include_bonus", False)),
-        week_type=body.week_type,
+        week_type=body.week_type or d.get("week_type") or "private",
         period=body.period or f"{body.month:02d}/{body.year}")
     try:
         res = compute(p, db, company_id)
@@ -2058,6 +2068,13 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
     ex = {k: getattr(body, k) for k in ("worked", "vacation", "sick", "payment", "regular_hour_value") if getattr(body, k) not in (None, "")}
     if ex:
         res["payslip_extras"] = ex
+    review = employee_settings.review_items(d, body.year, body.month, body.ot_hours_125 + body.ot_hours_150,
+                                            week_type_given=bool(body.week_type))
+    if review:
+        res["review"] = review
+        res["flags"].extend(i["note"] for i in review)
+        if any(i["level"] == employee_settings.MANUAL for i in review):
+            res["overall_status"] = pe.MANUAL
     save_stub(db, company_id, res)
     audit(db, user.id, company_id, "calculate", "employee", emp.id,
           f"{body.month:02d}/{body.year} status={res['overall_status']}")

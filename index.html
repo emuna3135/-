@@ -755,7 +755,10 @@ const EMP_FIELDS = [
   ["bank_code", "בנק (קוד)", "text"], ["bank_branch", "סניף", "text"], ["bank_account_no", "מספר חשבון", "text"],
   ["pay_agreement", "הסכם שכר חל (למשל: הסכם קיבוצי - מורים)", "text"], ["family_name", "שם משפחה (לדיווח)", "text"], ["first_name", "שם פרטי (לדיווח)", "text"], ["street", "רחוב", "text"], ["city", "עיר", "text"], ["zip", "מיקוד (5 ספרות)", "text"],
   ["bal_as_of", "יתרות הפתיחה נכונות לתאריך", "date"], ["bal_vacation_opening", "יתרת חופשה פותחת (ימים)", "num"], ["bal_vacation_used", "חופשה שנוצלה השנה (ימים)", "num"],
-  ["bal_sick_opening", "יתרת מחלה פותחת (ימים, עד 90)", "num"], ["bal_sick_used", "מחלה שנוצלה מאז תאריך הפתיחה (ימים)", "num"], ["bal_recreation_used", "ימי הבראה ששולמו השנה", "num"], ["five_day_week", "שבוע עבודה של חמישה ימים", "bool2"]];
+  ["bal_sick_opening", "יתרת מחלה פותחת (ימים, עד 90)", "num"], ["bal_sick_used", "מחלה שנוצלה מאז תאריך הפתיחה (ימים)", "num"], ["bal_recreation_used", "ימי הבראה ששולמו השנה", "num"], ["five_day_week", "שבוע עבודה של חמישה ימים", "bool2"],
+  ["week_type", "שבוע עבודה (שעות)", "week"], ["daily_hours_position", "משרה יומית (לשעות נוספות)", "daily"],
+  ["pension_base_approved", "בדקתי ואישרתי את בסיס הפנסיה", "bool3"], ["study_fund_base_approved", "בדקתי ואישרתי את בסיס קרן ההשתלמות", "bool3"],
+  ["vacation_table_approved", "בדקתי ואישרתי את טבלת החופשה", "bool3"], ["receives_work_pension", "מקבל קצבה שאינה של ביטוח לאומי (מגיל 67)", "bool3"]];
 function empEditView() {
   const box = h("div", {}, h("p", {}, "טוענת…"));
   api("GET", cp("/employees/" + state.editEmp)).then(e => {
@@ -777,6 +780,9 @@ function empEditView() {
     for (const [k, label, t] of EMP_FIELDS) {
       let el;
       if (t === "gender") { el = h("select", {}, h("option", { value: "F" }, "נקבה"), h("option", { value: "M" }, "זכר")); el.value = e[k] || "F"; }
+      else if (t === "week" || t === "daily") {
+        const opts = t === "week" ? [["private", "42 שעות (182 בחודש)"], ["public", "40 שעות (173.33 בחודש)"]] : [["8", "8 שעות"], ["8.6", "8.6 שעות"], ["9", "9 שעות"]];
+        el = h("select", {}, h("option", { value: "" }, "לא הוגדר"), ...opts.map(([v, l]) => h("option", { value: v }, l))); el.value = e[k] || ""; }
       else if (t === "bool2") { el = h("select", {}, h("option", { value: "no" }, "לא"), h("option", { value: "yes" }, "כן")); el.value = e[k] ? "yes" : "no"; }
       else if (t === "bool3") { el = h("select", {}, h("option", { value: "" }, "לא ידוע"), h("option", { value: "yes" }, "כן"), h("option", { value: "no" }, "לא")); el.value = e[k] == null ? "" : (e[k] ? "yes" : "no"); }
       else { el = h("input", { type: t === "date" ? "date" : t === "num" ? "number" : "text", step: t === "num" ? "any" : false }); el.value = e[k] == null ? "" : e[k]; }
@@ -1750,7 +1756,7 @@ function monthView() {
   const num = (v, extra) => h("input", Object.assign({ type: "number", min: "0", step: "any", inputmode: "decimal", value: v }, extra || {}));
   const yr = num(String(now.getFullYear()), { min: "2020", max: "2100", step: "1" });
   const mo = num(String(now.getMonth() + 1), { min: "1", max: "12", step: "1" });
-  const weekSel = h("select", {}, h("option", { value: "private" }, "מגזר פרטי: 42 שעות בשבוע (182 בחודש)"), h("option", { value: "public" }, "ציבורי/מלונאות: 40 שעות בשבוע (173.33 בחודש)"));
+  const weekSel = h("select", {}, h("option", { value: "" }, "לפי כרטיס העובד"), h("option", { value: "private" }, "מגזר פרטי: 42 שעות בשבוע (182 בחודש)"), h("option", { value: "public" }, "ציבורי/מלונאות: 40 שעות בשבוע (173.33 בחודש)"));
   const f = { ot_hours_125: num("0"), ot_hours_150: num("0"), bonus: num("0"), sick_days: num("0", { max: "31", step: "1" }),
     unpaid_days: num("0", { max: "31", step: "1" }), unpaid_divisor: num("", { max: "31", step: "1", placeholder: "30 או 25" }),
     reserve_days: num("0", { max: "31", step: "1" }), reserve_income_3m: num("", { placeholder: "ברוטו 3 חודשים לפני השירות" }) };
@@ -1761,7 +1767,8 @@ function monthView() {
   const line = (label, it) => h("tr", {}, h("td", {}, label), h("td", {}, h("span", { class: "num" }, it.value == null ? "—" : fmt(it.value))),
     h("td", {}, h("span", { class: "s-" + (STATUS_CLS[it.status] || "bad") }, h("span", { class: "chip" }, it.status)), h("p", {}, it.note || "")));
   const body = () => {
-    const b = { year: Number(yr.value), month: Number(mo.value), week_type: weekSel.value };
+    const b = { year: Number(yr.value), month: Number(mo.value) };
+    if (weekSel.value) b.week_type = weekSel.value;
     ["ot_hours_125", "ot_hours_150", "bonus"].forEach(k => { b[k] = Number(f[k].value || 0); });
     ["sick_days", "unpaid_days", "reserve_days"].forEach(k => { b[k] = Math.floor(Number(f[k].value || 0)); });
     if (f.unpaid_divisor.value) b.unpaid_divisor = Number(f.unpaid_divisor.value);
@@ -1784,6 +1791,8 @@ function monthView() {
         h("section", { class: "card" }, h("h4", {}, "תוצאה"), h("table", { class: "t" }, h("tbody", {},
           h("tr", {}, h("td", {}, "ברוטו"), h("td", {}, h("span", { class: "num" }, r.gross == null ? "—" : fmt(r.gross)))),
           h("tr", {}, h("td", {}, "נטו לתשלום"), h("td", {}, h("span", { class: "num" }, r.net == null ? "—" : fmt(r.net))))))),
+        ...((r.review || []).length ? [h("section", { class: "card" }, h("h4", {}, "לבדיקה ולאישור שלך"),
+          h("ul", {}, r.review.map(x => h("li", {}, (x.level === "manual" ? "טיפול ידני: " : "לאישור: ") + x.note))))] : []),
         ...abs, ...rc,
         h("section", { class: "card" }, h("h4", {}, "הערות ומקורות"), h("ul", {}, (r.flags || []).map(x => h("li", {}, x)))),
         h("p", {}, h("button", { type: "button", class: "linkish", onclick: () => render("showcalc") }, "לפירוט מלא שורה אחרי שורה")));

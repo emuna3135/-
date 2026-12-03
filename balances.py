@@ -129,6 +129,10 @@ def employee_report_row(d, today):
             row["notes"].append(f"צבירת מחלה נספרה ל-{months} חודשים מלאים מאז {as_of.isoformat()}; חלקיות חודש לא מחושבת")
         row["vacation"] = vacation_balance(yos, bool(d.get("five_day_week")), None, True,
                                            f("bal_vacation_opening"), f("bal_vacation_used"), today.year)
+        if not d.get("vacation_table_approved"):
+            row["vacation"]["needs_approval"] = True
+            row["vacation"]["notes"].append("טבלת החופשה תלויה בעסק ולא אושרה לעובד: חושבה לפי החוק (שבוע "
+                                            + ("5" if d.get("five_day_week") else "6") + " ימים). לאשר בכרטיס העובד")
         row["recreation"] = recreation_balance(yos, f("bal_recreation_used"))
     except ValueError as e:
         row["notes"].append(str(e))

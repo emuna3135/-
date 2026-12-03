@@ -60,6 +60,28 @@ class TestApiAbsences(unittest.TestCase):
         # (20000 - 15712) * 7.5% = 321.60 נזקף כהכנסה חייבת
         self.assertEqual(round(res.json()["gross"], 2), round(20000 + 321.60, 2))
 
+    def test_settings_review_and_card_week_type(self):
+        from lab import synthetic_lab as S
+        url = f"/companies/{self.cid}/employees"
+        r = self.c.post(url, headers=self.H, json=dict(
+            id_number=S.make_id(700003), full_name="עובד הגדרות", gender="M", start_date="2026-01-01", base_salary=9000))
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        self.c.put(f"{url}/{eid}/form101/2026", headers=self.H, json=dict(signed_on="2026-01-02", marital="single"))
+        calc = lambda: self.c.post(f"{url}/{eid}/calculate", headers=self.H,
+                                   json=dict(year=2026, month=1, ot_hours_125=10)).json()
+        before = calc()
+        self.assertEqual({i["key"] for i in before["review"]}, {"overtime_settings", "pension_base"})
+        self.assertEqual(before["overall_status"], "נדרש טיפול ידני")
+        p = self.c.patch(f"{url}/{eid}", headers=self.H, json=dict(
+            week_type="public", daily_hours_position="8", pension_base_approved=True))
+        self.assertEqual(p.status_code, 200, p.text)
+        after = calc()
+        self.assertNotIn("review", after)
+        self.assertEqual(round(after["overtime_pay"], 2), round(9000 / 173.33 * 1.25 * 10, 2))
+        bad = self.c.patch(f"{url}/{eid}", headers=self.H, json=dict(daily_hours_position="10"))
+        self.assertEqual(bad.status_code, 422)
+
     def test_unpaid_without_divisor_is_rejected(self):
         self.assertEqual(self.calc(unpaid_days=2).status_code, 422)
 
