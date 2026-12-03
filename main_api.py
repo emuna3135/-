@@ -368,7 +368,8 @@ def emp_key(company_id: str, id_number: str) -> str:
 # ---------------------------------------------------------------------------
 # קלט וחישוב - כל הכללים נמצאים ב-engine.py ונבדקים ב-test_engine.py
 # ---------------------------------------------------------------------------
-MONTHLY_HOURS = Decimal("182")   # לא מאומת - משמש רק לחישוב שעות נוספות
+MONTHLY_HOURS = Decimal("182")   # מגזר פרטי, שבוע 42 שעות (המלצת רואת חשבון; כל זכות)
+PUBLIC_MONTHLY_HOURS = Decimal("173.33")   # מגזר ציבורי/מלונאות, שבוע 40 שעות (כל זכות)
 
 
 class PaystubIn(BaseModel):
@@ -384,7 +385,9 @@ class PaystubIn(BaseModel):
     month: int = Field(..., ge=1, le=12)
     base_salary: float = Field(..., gt=0)
     ot_hours_125: float = Field(0, ge=0)
+    week_type: str = Field("private", pattern="^(private|public)$")   # private: 42 ש' (182 לחודש); public: 40 ש' (173.33)
     ot_hours_150: float = Field(0, ge=0)
+    week_type: str = Field("private", pattern="^(private|public)$")   # שבוע עבודה: private=42 ש' (182), public=40 ש' (173.33)
     bonus: float = Field(0, ge=0)
     tax_exempt: float = Field(0, ge=0)            # רכיבים פטורים ממס (למשל החזר טלפון)
     month_weight: float = Field(1, gt=0, le=1)    # חודש עבודה חלקי (למשל 17/25); לא מאומת מעבר לתלוש אחד
@@ -478,7 +481,8 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
         if p.ot_hours_125 or p.ot_hours_150:
             raise ValueError("עובד יומי: שעות נוספות דורשות חישוב ידני (אין כלל רשמי מאומת לשכר שעתי של עובד יומי)")
         base = Decimal(str(p.daily_wage)) * p.days_worked
-    hourly = base / MONTHLY_HOURS
+    month_hours = PUBLIC_MONTHLY_HOURS if p.week_type == "public" else MONTHLY_HOURS
+    hourly = base / month_hours
     ot = hourly * Decimal("1.25") * Decimal(str(p.ot_hours_125)) \
         + hourly * Decimal("1.50") * Decimal(str(p.ot_hours_150))
     core_cash = base + ot + Decimal(str(p.bonus))
@@ -567,7 +571,7 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
         if exc:
             flags.append("בסיס פנסיה: שכר יסוד בלבד, ללא " + ", ".join(exc) + " (עפ\"י החוק: צו הרחבה לפנסיית חובה, סעיף 6(ב); הרחבה בהסכם: נדרש אישור רואת חשבון)")
     if ot > 0:
-        flags.append("שעות נוספות: חישוב לפי שכר יסוד/182, לא אומת מול תלוש")
+        flags.append(f"שעות נוספות: שכר יסוד/{month_hours} (שבוע {'40' if p.week_type == 'public' else '42'} שעות), עפ\"י רואת חשבון (כל זכות); המשרה היומית נקבעת לפי שבוע העבודה במקום העבודה")
     if p.bonus > 0:
         flags.append("בונוס: ננוכה כשכר רגיל, לא אומת טיפול מיוחד")
     if p.credit_points == 0 and p.tax_mode == "cumulative":
@@ -1880,6 +1884,7 @@ class CalcFromCardIn(BaseModel):
     month: int = Field(..., ge=1, le=12)
     ot_hours_125: float = Field(0, ge=0)
     ot_hours_150: float = Field(0, ge=0)
+    week_type: str = Field("private", pattern="^(private|public)$")   # שבוע עבודה: private=42 ש' (182), public=40 ש' (173.33)
     bonus: float = Field(0, ge=0)
     tax_exempt: float = Field(0, ge=0)
     other_deductions: float = Field(0, ge=0)
@@ -2017,6 +2022,7 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
         fixed_deductions=d.get("fixed_deductions", []),
         pension_include_ot=bool(d.get("pension_include_ot", False)),
         pension_include_bonus=bool(d.get("pension_include_bonus", False)),
+        week_type=body.week_type,
         period=body.period or f"{body.month:02d}/{body.year}")
     try:
         res = compute(p, db, company_id)

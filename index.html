@@ -1750,6 +1750,7 @@ function monthView() {
   const num = (v, extra) => h("input", Object.assign({ type: "number", min: "0", step: "any", inputmode: "decimal", value: v }, extra || {}));
   const yr = num(String(now.getFullYear()), { min: "2020", max: "2100", step: "1" });
   const mo = num(String(now.getMonth() + 1), { min: "1", max: "12", step: "1" });
+  const weekSel = h("select", {}, h("option", { value: "private" }, "מגזר פרטי: 42 שעות בשבוע (182 בחודש)"), h("option", { value: "public" }, "ציבורי/מלונאות: 40 שעות בשבוע (173.33 בחודש)"));
   const f = { ot_hours_125: num("0"), ot_hours_150: num("0"), bonus: num("0"), sick_days: num("0", { max: "31", step: "1" }),
     unpaid_days: num("0", { max: "31", step: "1" }), unpaid_divisor: num("", { max: "31", step: "1", placeholder: "30 או 25" }),
     reserve_days: num("0", { max: "31", step: "1" }), reserve_income_3m: num("", { placeholder: "ברוטו 3 חודשים לפני השירות" }) };
@@ -1760,7 +1761,7 @@ function monthView() {
   const line = (label, it) => h("tr", {}, h("td", {}, label), h("td", {}, h("span", { class: "num" }, it.value == null ? "—" : fmt(it.value))),
     h("td", {}, h("span", { class: "s-" + (STATUS_CLS[it.status] || "bad") }, h("span", { class: "chip" }, it.status)), h("p", {}, it.note || "")));
   const body = () => {
-    const b = { year: Number(yr.value), month: Number(mo.value) };
+    const b = { year: Number(yr.value), month: Number(mo.value), week_type: weekSel.value };
     ["ot_hours_125", "ot_hours_150", "bonus"].forEach(k => { b[k] = Number(f[k].value || 0); });
     ["sick_days", "unpaid_days", "reserve_days"].forEach(k => { b[k] = Math.floor(Number(f[k].value || 0)); });
     if (f.unpaid_divisor.value) b.unpaid_divisor = Number(f.unpaid_divisor.value);
@@ -1808,6 +1809,7 @@ function monthView() {
   return shell("month", "נתוני חודש", h("div", {},
     h("p", {}, "מזינים את נתוני החודש לעובד אחד ומחשבים. ימי מחלה מחושבים לפי חוק דמי מחלה, וחל\"ת דורש מחלק יומי (30 או 25), אחרת הוא נשאר לטיפול ידני. במילואים המעסיק משלם ותובע החזר, ולכן צריך את הברוטו של 3 החודשים שלפני השירות."),
     h("div", { class: "row2" }, lab("עובד", empSel), lab("שנה", yr), lab("חודש", mo)),
+    h("div", { class: "row2" }, lab("שבוע עבודה (לשעות נוספות)", weekSel)),
     h("div", { class: "row2" }, lab("שעות נוספות 125%", f.ot_hours_125), lab("שעות נוספות 150%", f.ot_hours_150), lab("בונוס", f.bonus)),
     h("div", { class: "row2" }, lab("ימי מחלה", f.sick_days), lab("ימי חל\"ת", f.unpaid_days), lab("מחלק יומי לחל\"ת", f.unpaid_divisor)),
     h("div", { class: "row2" }, lab("ימי מילואים", f.reserve_days), lab("ברוטו 3 חודשים לפני השירות", f.reserve_income_3m)),

@@ -37,6 +37,14 @@ class TestApiAbsences(unittest.TestCase):
         self.assertEqual(sick.json()["absences"][0]["value"], 600.0)
         self.assertLess(sick.json()["gross"], base.json()["gross"])
 
+    def test_public_week_changes_overtime_divisor(self):
+        a = self.calc(ot_hours_125=10)
+        b = self.calc(ot_hours_125=10, week_type="public")
+        self.assertEqual(a.status_code, 200, a.text)
+        self.assertEqual(b.status_code, 200, b.text)
+        self.assertEqual(round(a.json()["overtime_pay"], 2), round(9000 / 182 * 1.25 * 10, 2))
+        self.assertEqual(round(b.json()["overtime_pay"], 2), round(9000 / 173.33 * 1.25 * 10, 2))
+
     def test_unpaid_without_divisor_is_rejected(self):
         self.assertEqual(self.calc(unpaid_days=2).status_code, 422)
 
