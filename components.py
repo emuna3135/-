@@ -25,6 +25,7 @@ CATALOG = {
     "020": ("החזר טלפון", "phone_reimbursement", False),
 }
 BASE_CODE = "001"
+DEFAULT_PENSION_CODES = ("012",)   # ברירת מחדל לבסיס פנסיה: ותק/יוקר/משפחה (פרסום מרכז המחקר של הכנסת על צו הפנסיה; כל זכות, בהמלצת רואת חשבון)
 # קודים שמחושבים בשדות הקיימים (משכורת, שעות נוספות, בונוס) ולא מוזנים כרכיב נוסף, כדי למנוע ספירה כפולה
 HANDLED_ELSEWHERE = ("001", "007", "008", "010")
 
@@ -44,6 +45,8 @@ def build_lines(fixed, month, pension_base_codes=()):
     fixed: רשימת {"code", "amount" או "rate"} (הגדרה קבועה לעובד). month: {"code": כמות} לחריגי החודש (ימים/שעות/סכום).
     מחזיר {"lines", "gross", "pension_base", "severance_components", "open"}. open = רשימת הערות שדורשות טיפול ידני.
     """
+    # ללא בחירה מפורשת של רואת החשבון: שכר יסוד + תוספת ותק/יוקר/משפחה (הכנסת עבודה קבועה; שעות נוספות, בונוס והחזרי הוצאות מחוץ לבסיס)
+    effective_codes = tuple(pension_base_codes) if pension_base_codes else DEFAULT_PENSION_CODES
     lines, open_, sev, pension = [], [], [], D(0)
     seen = set()
     for f in fixed:
@@ -70,7 +73,7 @@ def build_lines(fixed, month, pension_base_codes=()):
             open_.append("נסיעות: החלק הפטור ממס לא נקבע במערכת (כללי רשות המסים לא נקראו) - ידני")
         lines.append({"code": code, "name": name, "qty": qty, "rate": rate, "amount": amount, "note": note})
         sev.append((sev_kind, amount))
-        if code == BASE_CODE or code in pension_base_codes:
+        if code == BASE_CODE or code in effective_codes:
             pension += amount
     gross = sum((l["amount"] for l in lines), D(0))
     for c in pension_base_codes:
@@ -78,7 +81,7 @@ def build_lines(fixed, month, pension_base_codes=()):
             raise ValueError(f"קוד רכיב לא ברשימה: {c}")
     sev_wage = L.severance_wage(sev)
     return {"lines": lines, "gross": gross, "pension_base": pension,
-            "pension_base_status": 'עפ"י רואת חשבון' if pension_base_codes else "שכר יסוד בלבד",
+            "pension_base_status": 'עפ"י רואת חשבון',
             "severance_wage": sev_wage, "open": open_}
 
 

@@ -12,7 +12,14 @@ class Build(unittest.TestCase):
         r = c.build_lines(self.FIXED, {"004": 20, "007": 10, "008": 2})
         self.assertEqual(r["gross"], D("8980.00"))
         self.assertEqual(r["pension_base"], D("7800.00"))     # שכר יסוד בלבד
-        self.assertEqual(r["pension_base_status"], "שכר יסוד בלבד")
+        self.assertEqual(r["pension_base_status"], 'עפ"י רואת חשבון')
+
+    def test_default_pension_base_includes_seniority(self):
+        fixed = [{"code": "001", "amount": "7800"}, {"code": "012", "amount": "500"}]
+        r = c.build_lines(fixed, {})
+        self.assertEqual(r["pension_base"], D("8300.00"))      # יסוד + ותק; בלי שעות נוספות
+        r2 = c.build_lines(fixed, {}, pension_base_codes=("011",))
+        self.assertEqual(r2["pension_base"], D("7800.00"))     # בחירה מפורשת גוברת על ברירת המחדל
 
     def test_pension_base_by_accountant(self):
         r = c.build_lines(self.FIXED, {"004": 20, "007": 10, "008": 2}, pension_base_codes=("007",))
