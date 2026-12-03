@@ -23,6 +23,7 @@ import holiday_pay
 import late_wage
 import grossup
 import absences
+import retro
 import balances
 import masav
 import cost_report
@@ -1970,6 +1971,27 @@ def calculate_from_card(company_id: str, employee_id: str, body: CalcFromCardIn,
           f"{body.month:02d}/{body.year} status={res['overall_status']}")
     db.commit()
     return {"company_id": company_id, "employee_id": emp.id, **public_res(res)}
+
+
+@app.get("/companies/{company_id}/employees/{employee_id}/retro")
+def retro_report(company_id: str, employee_id: str, year: int = Query(..., ge=2000, le=2100),
+                 month: int = Query(..., ge=1, le=12),
+                 user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """השוואה בין שתי הגרסאות האחרונות של חודש, והחודשים המאוחרים שדורשים חישוב מחדש."""
+    require_company(company_id, user, db, "read")
+    emp, d = get_employee(db, company_id, employee_id)
+    key = emp_key(company_id, d["id_number"])
+    rows = (db.query(PaystubV2).filter(PaystubV2.company_id == company_id, PaystubV2.emp_key == key,
+                                       PaystubV2.year == year).order_by(PaystubV2.created_at.asc()).all())
+    mine = [r for r in rows if r.month == month]
+    if len(mine) < 2:
+        raise HTTPException(404, "אין שתי גרסאות לחודש הזה: חשבו מחדש את החודש כדי ליצור גרסת תיקון")
+    old, new = unseal(db, company_id, mine[-2].payload_enc), unseal(db, company_id, mine[-1].payload_enc)
+    stale = retro.stale_months([{"year": r.year, "month": r.month, "created_at": r.created_at} for r in rows],
+                               year, month)
+    return {"year": year, "month": month, "versions": len(mine), "changes": retro.compare(old, new),
+            "stale_months": [{"year": y, "month": mo} for y, mo in stale],
+            "note": "חודשים ברשימה חושבו לפני התיקון ונשענים על מצטבר ישן: יש לחשבם מחדש ולאשר"}
 
 
 class PayslipIn(BaseModel):

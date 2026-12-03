@@ -53,6 +53,24 @@ class TestApiAbsences(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertGreater(r.json()["reserve_claim"]["value"], 1600)
 
+    def test_retro_report_after_recalculation(self):
+        url = f"/companies/{self.cid}/employees/{self.eid}/retro?year=2026&month=2"
+        # בלי גרסה שנייה: 404
+        self.calc_month(2)
+        self.assertEqual(self.c.get(url, headers=self.H).status_code, 404)
+        self.calc_month(3)
+        self.calc_month(2, bonus=500)
+        r = self.c.get(url, headers=self.H)
+        self.assertEqual(r.status_code, 200, r.text)
+        fields = {x["field"] for x in r.json()["changes"]}
+        self.assertIn("gross", fields)
+        self.assertEqual(r.json()["stale_months"], [{"year": 2026, "month": 3}])
+
+    def calc_month(self, month, **kw):
+        r = self.c.post(f"/companies/{self.cid}/employees/{self.eid}/calculate", headers=self.H,
+                        json=dict(year=2026, month=month, **kw))
+        self.assertEqual(r.status_code, 200, r.text)
+
 
 if __name__ == "__main__":
     unittest.main()
