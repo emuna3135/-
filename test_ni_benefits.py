@@ -221,8 +221,8 @@ class SpreadThreshold(unittest.TestCase):
         self.assertEqual(nb.spread_threshold(2025, 4)["value"], D("1561.92"))   # תואם חוזר 1522 (אפריל 2025)
         self.assertEqual(nb.spread_threshold(2026, 4)["value"], D("1610.96"))
 
-    def test_before_2025_manual(self):
-        self.assertEqual(nb.spread_threshold(2024, 12)["status"], e.MANUAL)
+    def test_before_2024_manual(self):
+        self.assertEqual(nb.spread_threshold(2023, 12)["status"], e.MANUAL)
 
 
 class Params(unittest.TestCase):

@@ -285,6 +285,10 @@ def _points_base(tax_year, is_resident, gender, y):
     if manual_points is not None:
         return float(manual_points), MANUAL, "סך נקודות הוזן ידנית (לא נגזר אוטומטית)"
     wt = y.get("worker_type")
+    # שנים לפני 2025: נקודות הילדים והזיכויים המיוחדים שונות ולא אומתו; רק בסיס תושב (2.25, ואישה +0.5) נגזר אוטומטית
+    if int(tax_year) < 2025 and (wt not in (None, "", "resident") or y.get("custody_birth_years")
+                                 or y.get("noncustody_birth_years") or y.get("family_flags")):
+        return None, MANUAL, f"שנת מס {int(tax_year)}: נקודות זיכוי מעבר לבסיס תושב לא אומתו; נדרשת הזנה ידנית של הסך"
     if wt and wt != "resident":
         return foreign_points(wt, gender, y.get("months_in_israel"), tax_year)
     if y.get("other_credits_claimed"):
@@ -360,6 +364,8 @@ def points_from_form101(tax_year, is_resident, gender, y, month=None):
     alim = y.get("alimony_ex_spouse")
     if base[0] is None or not (ali or dis or degs or rd or dk or alim):
         return base
+    if int(tax_year) < 2025 and y.get("manual_points") is None:
+        return None, MANUAL, f"שנת מס {int(tax_year)}: זיכויים נוספים לא אומתו; נדרשת הזנה ידנית של הסך"
     total, notes, statuses = float(base[0]), [base[2]], [base[1]]
 
     def add(res):

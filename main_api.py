@@ -525,6 +525,8 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
         ni_cat_reason = eligibility.area_resident_issue(p.worker_type)
     if ni_cat_name is None and ni_cat_reason is None:
         ni_cat_name, ni_cat_reason = eligibility.ni_category(p.birth_date, p.gender, p.old_age_pension, p.year, p.month)
+    if ni_cat_name and p.year < 2025:    # טבלאות הקטגוריות המיוחדות אינן ל-2024
+        ni_cat_name, ni_cat_reason = None, f"קטגוריית ביטוח מיוחדת: שיעורי {p.year} לא הוזנו; טיפול ידני"
     if ni_cat_reason:
         elig["ni"] = elig["health"] = ni_cat_reason
     ni_cat = eligibility._CATEGORIES.get(ni_cat_name) if ni_cat_name else None
@@ -1373,7 +1375,7 @@ COVERAGE = {
         "ייצוא להנהלת חשבונות (כללי), סיכום העברות, דוח עלות מעביד",
     ],
     "manual": [
-        "שנים שאינן 2025 ו-2026",
+        "שנים שאינן 2024, 2025 ו-2026",
         "עובד ממדינת אמנה בארגנטינה, בולגריה, פולין או רומניה, ותושב האזור",
         "חופשה שנתית לשבוע עבודה של חמישה ימים (אין מקור רשמי)",
         "בסיס פנסיה לשעות נוספות ובונוס (לפי בחירה, עפ\"י רואת חשבון)",

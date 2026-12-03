@@ -13,7 +13,7 @@ class CarYear2026Tests(unittest.TestCase):
         self.assertEqual(e_.car_benefit(596860, 'regular', year=2026)['value'] - e_.car_benefit(596860, 'hybrid', year=2026)['value'], 580)
 
     def test_other_years_manual(self):
-        self.assertIsNone(e.car_benefit(300000, 'regular', year=2024)['value'])
+        self.assertIsNone(e.car_benefit(300000, 'regular', year=2023)['value'])
 
 
 class NI(unittest.TestCase):
