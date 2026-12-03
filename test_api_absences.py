@@ -45,6 +45,21 @@ class TestApiAbsences(unittest.TestCase):
         self.assertEqual(round(a.json()["overtime_pay"], 2), round(9000 / 182 * 1.25 * 10, 2))
         self.assertEqual(round(b.json()["overtime_pay"], 2), round(9000 / 173.33 * 1.25 * 10, 2))
 
+    def test_study_fund_above_ceiling_is_taxable_benefit(self):
+        from lab import synthetic_lab as S
+        r = self.c.post(f"/companies/{self.cid}/employees", headers=self.H, json=dict(
+            id_number=S.make_id(700002), full_name="עובד שכר גבוה", gender="M", start_date="2026-01-01", base_salary=20000,
+            employer_study_fund_rate=0.075, bank_code="12", bank_branch="600", bank_account_no="1000002",
+            family_name="בדיוני", first_name="עובד", street="הרצל", city="תל אביב", zip="61000"))
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        self.c.put(f"/companies/{self.cid}/employees/{eid}/form101/2026", headers=self.H,
+                   json=dict(signed_on="2026-01-02", marital="single"))
+        res = self.c.post(f"/companies/{self.cid}/employees/{eid}/calculate", headers=self.H, json=dict(year=2026, month=1))
+        self.assertEqual(res.status_code, 200, res.text)
+        # (20000 - 15712) * 7.5% = 321.60 נזקף כהכנסה חייבת
+        self.assertEqual(round(res.json()["gross"], 2), round(20000 + 321.60, 2))
+
     def test_unpaid_without_divisor_is_rejected(self):
         self.assertEqual(self.calc(unpaid_days=2).status_code, 422)
 

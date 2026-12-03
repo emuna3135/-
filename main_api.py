@@ -369,6 +369,7 @@ def emp_key(company_id: str, id_number: str) -> str:
 # קלט וחישוב - כל הכללים נמצאים ב-engine.py ונבדקים ב-test_engine.py
 # ---------------------------------------------------------------------------
 MONTHLY_HOURS = Decimal("182")   # מגזר פרטי, שבוע 42 שעות (המלצת רואת חשבון; כל זכות)
+STUDY_FUND_CEILING = Decimal("15712")   # תקרת שכר חודשית להפקדת מעסיק פטורה לקרן השתלמות (2024-2026, מוקפאת)
 PUBLIC_MONTHLY_HOURS = Decimal("173.33")   # מגזר ציבורי/מלונאות, שבוע 40 שעות (כל זכות)
 
 
@@ -513,6 +514,10 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
             raise ValueError("סוג רכב לא מוכר")
         if car["value"]:
             benefits["שווי שימוש ברכב"] = car["value"]
+    if p.employer_study_fund_rate > 0 and pension_base > STUDY_FUND_CEILING:
+        # הפקדת מעסיק על שכר מעל התקרה נזקפת לעובד כשווי חייב במס (מקורות: כל זכות, חברות הגמל; לאישור רואת חשבון)
+        benefits["הפקדת מעסיק לקרן השתלמות מעל התקרה"] = (
+            (pension_base - STUDY_FUND_CEILING) * Decimal(str(p.employer_study_fund_rate))).quantize(Decimal("0.01"))
     noncash = sum(benefits.values(), Decimal(0))
     gross = cash_gross + noncash          # ברוטו למס ולביטוח לאומי כולל ההטבות
     taxable = gross - Decimal(str(p.tax_exempt))
