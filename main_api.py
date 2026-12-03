@@ -24,6 +24,7 @@ import late_wage
 import grossup
 import absences
 import retro
+import auditchain
 import balances
 import masav
 import cost_report
@@ -253,6 +254,17 @@ class AuditLog(Base):
     entity = Column(String)
     entity_id = Column(String)
     detail = Column(String)
+
+
+class AuditChain(Base):
+    """שרשרת גיבוב של יומן הביקורת, לפי משרד (auditchain.py). טבלה נפרדת: לא משנה את טבלת היומן הקיימת."""
+    __tablename__ = "audit_chain"
+    id = Column(String, primary_key=True, default=new_id)
+    company_id = Column(String, index=True, nullable=False)
+    seq = Column(Integer, nullable=False)
+    log_id = Column(String, nullable=False)
+    prev_hash = Column(String, nullable=False)
+    hash = Column(String, nullable=False)
 
 
 class Document(Base):
@@ -695,8 +707,22 @@ def require_company(company_id: str, user: User, db: Session, action: str = "rea
 
 
 def audit(db: Session, user_id, company_id, action, entity=None, entity_id=None, detail=None):
-    db.add(AuditLog(user_id=user_id, company_id=company_id, action=action,
-                    entity=entity, entity_id=entity_id, detail=detail))
+    row = AuditLog(id=new_id(), at=datetime.datetime.utcnow(), user_id=user_id, company_id=company_id, action=action,
+                   entity=entity, entity_id=entity_id, detail=detail)
+    db.add(row)
+    if company_id:
+        db.flush()   # הסשן בלי autoflush: כדי שרשומות שרשרת שנוספו קודם באותה עסקה ייראו
+        last = (db.query(AuditChain).filter(AuditChain.company_id == company_id)
+                .order_by(AuditChain.seq.desc()).first())
+        prev = last.hash if last else auditchain.GENESIS
+        h = auditchain.entry_hash(prev, _audit_dict(row))
+        db.add(AuditChain(company_id=company_id, seq=(last.seq + 1) if last else 1, log_id=row.id,
+                          prev_hash=prev, hash=h))
+
+
+def _audit_dict(r):
+    return {"id": r.id, "at": r.at.isoformat() if r.at else "", "user_id": r.user_id, "company_id": r.company_id,
+            "action": r.action, "entity": r.entity, "entity_id": r.entity_id, "detail": r.detail}
 
 
 def check_totp_once(sec, code) -> bool:
@@ -1143,6 +1169,20 @@ def get_audit_log(company_id: str, user: User = Depends(current_user), db: Sessi
     db.commit()
     return [{"at": r.at.isoformat(), "user_id": r.user_id, "action": r.action,
              "entity": r.entity, "entity_id": r.entity_id, "detail": r.detail} for r in rows]
+
+
+@app.get("/companies/{company_id}/audit-log/verify")
+def verify_audit_log(company_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """בדיקת שלמות שרשרת היומן: מגלה שינוי או מחיקה של רשומה בדיעבד."""
+    require_company(company_id, user, db)
+    chain = (db.query(AuditChain).filter(AuditChain.company_id == company_id)
+             .order_by(AuditChain.seq.asc()).all())
+    ids = [c.log_id for c in chain]
+    rows = {r.id: _audit_dict(r) for r in db.query(AuditLog).filter(AuditLog.id.in_(ids)).all()} if ids else {}
+    res = auditchain.verify([{"seq": c.seq, "log_id": c.log_id, "prev_hash": c.prev_hash, "hash": c.hash}
+                             for c in chain], rows)
+    res["note"] = "רשומות שנוצרו לפני הפעלת השרשרת אינן כלולות"
+    return res
 
 
 class ParamOverrideIn(BaseModel):
@@ -2312,6 +2352,62 @@ def export_company(company_id: str, user: User = Depends(current_user), db: Sess
     db.commit()
     return Response(json.dumps(out, ensure_ascii=False, default=str).encode("utf-8"), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="company-export.json"'})
+
+
+class RestoreIn(BaseModel):
+    data: dict
+
+
+@app.post("/companies/{company_id}/restore")
+def restore_company(company_id: str, body: RestoreIn, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """שחזור עובדים, נתוני טופס 101 והיסטוריית תלושים מקובץ הייצוא (GET /export) למשרד ריק. בעלים בלבד.
+    המצטבר לא מיוצא: לפני חישוב החודש הבא יש להזין מצטבר ידנית או לחשב מחדש את החודשים מתחילת השנה."""
+    require_company(company_id, user, db, "admin")
+    if db.query(Employee).filter(Employee.company_id == company_id).first():
+        raise HTTPException(409, "שחזור אפשרי רק למשרד ללא עובדים")
+    emps = body.data.get("employees")
+    if not isinstance(emps, list) or not emps:
+        raise HTTPException(422, "קובץ הייצוא אינו מכיל עובדים")
+    owner = db.query(Membership).filter(Membership.company_id == company_id, Membership.role == "owner").first()
+    sub = db.get(Subscription, owner.user_id) if owner else None
+    if sub:
+        ok, why = plans.can_add_employee(sub.plan, len(emps) - 1)
+        if not ok:
+            raise HTTPException(402, why)
+    for e in emps:
+        if not isinstance(e, dict) or not secure.valid_israeli_id(str(e.get("id_number", ""))):
+            raise HTTPException(422, "בקובץ יש עובד עם ת.ז לא תקינה: השחזור בוטל, לא נשמר דבר")
+    idmap = {}
+    for e in emps:
+        old_id = e.get("id")
+        payload = {k: v for k, v in e.items() if k != "id"}
+        row = Employee(company_id=company_id, id_hash=emp_key(company_id, str(payload["id_number"])),
+                       payload_enc=seal(db, company_id, payload))
+        db.add(row)
+        db.flush()
+        idmap[old_id] = row.id
+    years = 0
+    for y in body.data.get("employee_years") or []:
+        new_eid = idmap.get(y.get("employee_id"))
+        if new_eid is None or not isinstance(y.get("year"), int):
+            continue
+        payload = {k: v for k, v in y.items() if k not in ("employee_id", "year")}
+        db.add(EmployeeYear(company_id=company_id, employee_id=new_eid, year=y["year"],
+                            payload_enc=seal(db, company_id, payload)))
+        years += 1
+    stubs = 0
+    for s in body.data.get("paystubs") or []:
+        if isinstance(s, dict) and s.get("emp_id_number") and isinstance(s.get("year"), int) \
+                and isinstance(s.get("month"), int):
+            db.add(PaystubV2(company_id=company_id, emp_key=emp_key(company_id, str(s["emp_id_number"])),
+                             year=s["year"], month=s["month"], payload_enc=seal(db, company_id, s)))
+            stubs += 1
+    audit(db, user.id, company_id, "restore_company", "company", company_id,
+          f"employees={len(idmap)} years={years} paystubs={stubs}")
+    db.commit()
+    return {"employees": len(idmap), "employee_years": years, "paystubs": stubs,
+            "note": "המצטבר לא שוחזר: יש להזין מצטבר או לחשב מחדש לפני החודש הבא. כללי המשרד והסכמי השכר לא שוחזרו"}
 
 
 @app.delete("/companies/{company_id}")

@@ -71,6 +71,57 @@ class TestApiAbsences(unittest.TestCase):
                         json=dict(year=2026, month=month, **kw))
         self.assertEqual(r.status_code, 200, r.text)
 
+    def test_audit_chain_two_entries_one_transaction(self):
+        import main_api
+        db = main_api.SessionLocal()
+        try:
+            main_api.audit(db, "u", self.cid, "t1", "x", "1", "a")
+            main_api.audit(db, "u", self.cid, "t2", "x", "2", "b")
+            db.commit()
+            seqs = [c.seq for c in db.query(main_api.AuditChain).filter(main_api.AuditChain.company_id == self.cid)
+                    .order_by(main_api.AuditChain.seq).all()]
+        finally:
+            db.close()
+        self.assertEqual(seqs, list(range(1, len(seqs) + 1)))
+
+    def test_audit_chain_detects_tampering(self):
+        import main_api
+        self.calc()
+        url = f"/companies/{self.cid}/audit-log/verify"
+        ok = self.c.get(url, headers=self.H)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertTrue(ok.json()["ok"], ok.text)
+        self.assertGreater(ok.json()["checked"], 0)
+        db = main_api.SessionLocal()
+        try:
+            row = db.query(main_api.AuditLog).filter(main_api.AuditLog.company_id == self.cid,
+                                                     main_api.AuditLog.action == "calculate").first()
+            row.detail = "אל תסמכו"
+            db.commit()
+        finally:
+            db.close()
+        bad = self.c.get(url, headers=self.H).json()
+        self.assertFalse(bad["ok"])
+
+    def test_export_and_restore_round_trip(self):
+        exp = self.c.get(f"/companies/{self.cid}/export", headers=self.H)
+        self.assertEqual(exp.status_code, 200)
+        data = exp.json()
+        c2 = self.c.post("/companies", json={"name": "משרד שחזור", "tax_id": None}, headers=self.H).json()["id"]
+        r = self.c.post(f"/companies/{c2}/restore", headers=self.H, json={"data": data})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["employees"], len(data["employees"]))
+        emps = self.c.get(f"/companies/{c2}/employees", headers=self.H).json()
+        self.assertEqual(len(emps), len(data["employees"]))
+        # שחזור שני למשרד שכבר יש בו עובדים: נדחה
+        self.assertEqual(self.c.post(f"/companies/{c2}/restore", headers=self.H, json={"data": data}).status_code, 409)
+
+    def test_restore_rejects_bad_id_without_saving(self):
+        c3 = self.c.post("/companies", json={"name": "משרד שחזור 2", "tax_id": None}, headers=self.H).json()["id"]
+        bad = {"employees": [{"id": "x", "id_number": "123", "full_name": "א"}]}
+        self.assertEqual(self.c.post(f"/companies/{c3}/restore", headers=self.H, json={"data": bad}).status_code, 422)
+        self.assertEqual(self.c.get(f"/companies/{c3}/employees", headers=self.H).json(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
