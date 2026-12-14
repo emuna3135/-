@@ -384,7 +384,7 @@ function enrollView() {
 }
 
 /* ---------- מעטפת ---------- */
-const NAV = [["month", "נתוני חודש"], ["showcalc", "הצג חישוב"], ["reports", "דיווחים לרשויות"], ["calc", "מחשבון תלוש"], ["hours", "קליטת נוכחות"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["slip", "הפקת תלוש"], ["accounting", "ייצוא להנהלת חשבונות"], ["balrep", "דוח יתרות"], ["agreements", "הסכמי שכר"], ["rules", "כללי המשרד"], ["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"], ["feedback", "משוב על המערכת"]];
+const NAV = [["month", "נתוני חודש"], ["showcalc", "הצג חישוב"], ["reports", "דיווחים לרשויות"], ["calc", "מחשבון תלוש"], ["hours", "קליטת נוכחות"], ["emps", "עובדים"], ["props", "מסמכים לאישור"], ["f101", "טופס 101"], ["term", "סיום העסקה"], ["mat", "חופשת לידה"], ["slip", "הפקת תלוש"], ["accounting", "ייצוא להנהלת חשבונות"], ["balrep", "דוח יתרות"], ["agreements", "הסכמי שכר"], ["rules", "כללי המשרד"], ["assistant", "עוזר חכם"], ["team", "משתמשים וניהול נתונים"], ["uploadadv", "העלאת אקסל (מתקדם)"], ["coverage", "מה מחושב ומה לא"], ["sources", "מקורות החוק"], ["params", "פרמטרים שנתיים"], ["audit", "יומן פעולות"], ["feedback", "משוב על המערכת"]];
 function shell(view, title, content) {
   const navBtn = ([k, label]) => h("button", { class: "nav", "aria-current": k === view ? "page" : false, onclick: () => render(k) }, label);
   const nav = [navBtn(["home", "תהליך עבודה"]), navBtn(["upload", "1. העלאה וחישוב"]), navBtn(["review", "2. בדיקה ואישור"]), navBtn(["issue", "3. תלושים ודיווחים"]),
@@ -1826,9 +1826,74 @@ function monthView() {
     out, tools));
 }
 
+/* ---------- חופשת לידה: מזינים תאריכים, והמערכת מציעה זקיפה ובסיס פנסיה לכל חודש. הכול הצעה לאישור חשבת שכר ---------- */
+function maternityView() {
+  const emp = h("select", { required: true }, h("option", { value: "" }, "טוענת…"));
+  const leave = h("input", { type: "month", required: true });
+  const ret = h("input", { type: "month", required: true });
+  const preg = h("input", { type: "month" });
+  const through = h("select", {}, h("option", { value: "" }, "לא ידוע"), h("option", { value: "yes" }, "כן"), h("option", { value: "no" }, "לא"));
+  const benEnd = h("input", { type: "date" });
+  const daily = h("input", { type: "number", step: "0.01", min: "0", inputmode: "decimal" });
+  const wageOv = h("input", { type: "number", step: "0.01", min: "0", inputmode: "decimal" });
+  const out = h("div", { "aria-live": "polite" });
+  const noDep = new Set();
+  const ym = (v) => { const [y, m] = v.split("-").map(Number); return { year: y, month: m }; };
+  const key = (y, m) => y + "-" + String(m).padStart(2, "0");
+  api("GET", cp("/employees")).then(rows => emp.replaceChildren(h("option", { value: "" }, rows.length ? "בחירת עובדת" : "אין עובדים. יש להוסיף עובד קודם"),
+    ...rows.map(r => h("option", { value: r.id }, r.full_name)))).catch(e => out.replaceChildren(h("div", { class: "err" }, e.message)));
+  const num = (el) => el.value === "" ? null : Number(el.value);
+  const draw = (r) => {
+    const entitledText = r.entitled_by_law === false ? "לפי הנתונים לא חלה חובת הפקדה בחוק (ותק או יחסי עבודה לאורך ההיריון), ולכן הפקדות המעסיק נזקפות."
+      : r.entitled_by_law === true ? "חלה חובת הפקדה בחוק: זקיפה רק על הימים אחרי תום דמי הלידה."
+      : "לא ידוע אם חלה חובת הפקדה בחוק: המערכת לא מציעה זקיפה. יש להזין תחילת היריון ואם עבדת לאורך כל ההיריון.";
+    const rows = r.months.map(m => {
+      const st = statusInfo(m.status);
+      const cb = h("input", { type: "checkbox", "aria-label": "בלי הפקדה בחודש " + m.month + "/" + m.year, onchange: (e) => {
+        const k = key(m.year, m.month); if (e.target.checked) noDep.add(k); else noDep.delete(k); run(); } });
+      if (noDep.has(key(m.year, m.month))) cb.checked = true;
+      return h("tr", {}, h("td", {}, m.month + "/" + m.year),
+        h("td", {}, h("span", { class: "num" }, m.pension_base_override == null ? "—" : fmt(m.pension_base_override))),
+        h("td", {}, h("span", { class: "num" }, m.imputation == null ? "—" : fmt(m.imputation))),
+        h("td", {}, h("span", { class: "num" }, m.employee_share_advance == null ? "—" : fmt(m.employee_share_advance))),
+        h("td", {}, cb),
+        h("td", {}, h("span", { class: st.cls }, h("span", { class: "chip" }, st.text)), h("p", {}, m.note || "")));
+    });
+    const advTotal = r.advance_total && r.advance_total.value != null ? "סך מקדמה על חלק העובדת, להחזרה אחרי החזרה: " + fmt(r.advance_total.value) : null;
+    out.replaceChildren(h("p", {}, entitledText),
+      h("table", {}, h("thead", {}, h("tr", {}, ...["חודש", "בסיס פנסיה", "זקיפה", "מקדמה", "בלי הפקדה", "סטטוס והערה"].map(t => h("th", {}, t)))), h("tbody", {}, rows)),
+      advTotal ? h("p", {}, advTotal) : null,
+      ...(r.flags || []).map(f => h("div", { class: "flags" }, f)),
+      r.after_return ? h("div", { class: "flags" }, r.after_return.note) : null,
+      h("p", {}, r.note));
+  };
+  const run = async () => {
+    out.replaceChildren(h("p", {}, "מחשבת…"));
+    try {
+      if (!emp.value) throw new Error("יש לבחור עובדת");
+      const body = { leave_start: ym(leave.value), expected_return: ym(ret.value),
+        pregnancy_start: preg.value ? ym(preg.value) : null,
+        employed_throughout_pregnancy: through.value === "" ? null : through.value === "yes",
+        benefit_end: benEnd.value || null, daily_rate: num(daily), insured_wage_override: num(wageOv),
+        no_deposit_months: [...noDep].map(ym) };
+      draw(await api("POST", cp("/employees/" + emp.value + "/maternity-leave/propose"), body));
+    } catch (err) { out.replaceChildren(h("div", { class: "err", role: "alert" }, err.message)); }
+  };
+  const form = h("form", { onsubmit: (e) => { e.preventDefault(); noDep.clear(); run(); } },
+    h("label", {}, "עובדת", emp),
+    h("label", {}, "חודש היציאה לחופשה", leave), h("label", {}, "חודש החזרה לעבודה (הראשון בעבודה)", ret),
+    h("label", {}, "תחילת ההיריון (בקירוב)", preg),
+    h("label", {}, "עבדת אצל המעסיק לאורך כל ההיריון?", through),
+    h("label", {}, "היום האחרון של דמי הלידה (ממכתב הביטוח הלאומי)", benEnd),
+    h("label", {}, "שכר יומי (ש\"ח)", daily),
+    h("label", {}, "שכר מבוטח חודשי ידני (אם ידוע, במקום שכר יומי)", wageOv),
+    h("button", { type: "submit" }, "הצעת חישוב"));
+  return shell("mat", "חופשת לידה", h("div", {}, h("p", {}, "ההצעה לא נשמרת. כל חודש מסומן לאישור חשבת השכר, וחלק מהכללים עדיין ללא מקור רשמי ומסומנים ידניים. סביבת בדיקה: נתונים בדויים בלבד."), form, out));
+}
+
 function render(view) {
   state.view = view;
-  const views = { home: homeView, f101: form101View, term: terminationView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, month: monthView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, balrep: balancesReportView, feedback: feedbackView, accounting: accountingView };
+  const views = { home: homeView, f101: form101View, term: terminationView, mat: maternityView, slip: slipPageView, prep: prepView, upload: uploadView, uploadadv: uploadAdvancedView, review: reviewView, issue: issueView, reports: reportsView, login: () => loginView(), register: registerView, newco: newcoView, chpw: chpwView, enroll: enrollView, calc: calcView, month: monthView, showcalc: showCalcView, hours: hoursView, emps: empsView, empedit: empEditView, assistant: assistantView, team: teamView, agreements: agreementsView, props: propsView, prop: propView, rules: rulesView, audit: auditView, params: paramsView, sources: sourcesView, coverage: coverageView, balrep: balancesReportView, feedback: feedbackView, accounting: accountingView };
   mount(views[view]());
   window.scrollTo(0, 0);
 }

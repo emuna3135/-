@@ -25,6 +25,7 @@ import grossup
 import absences
 import ni_benefits
 import retro
+import maternity_leave
 import auditchain
 import balances
 import masav
@@ -385,12 +386,14 @@ class PaystubIn(BaseModel):
     start_date: Optional[str] = None       # תחילת עבודה: חודש התחלה = מצטבר קודם אפס
     year: int = Field(..., ge=2000, le=2100)
     month: int = Field(..., ge=1, le=12)
-    base_salary: float = Field(..., gt=0)
+    base_salary: float = Field(..., ge=0)         # 0 מותר: חודש חופשת לידה (שכר לא משולם, יש רק זקיפה)
     ot_hours_125: float = Field(0, ge=0)
     ot_hours_150: float = Field(0, ge=0)
     week_type: str = Field("private", pattern="^(private|public)$")   # שבוע עבודה: private=42 ש' (182), public=40 ש' (173.33)
     bonus: float = Field(0, ge=0)
     tax_exempt: float = Field(0, ge=0)            # רכיבים פטורים ממס (למשל החזר טלפון)
+    pension_base_override: Optional[float] = Field(None, ge=0)   # בסיס פנסיה והשתלמות ידני (למשל חופשת לידה: "שכר מבוטח" מהתלוש), במקום השכר ששולם
+    imputation: float = Field(0)                  # זקיפה ידנית כפי שבתלוש (חיובית או שלילית): נכנסת לשכר החייב במס, בביטוח לאומי ובבריאות, לא לנטו
     month_weight: float = Field(1, gt=0, le=1)    # חודש עבודה חלקי (למשל 17/25); לא מאומת מעבר לתלוש אחד
     # הטבות (זקיפת שווי): חייבות במס וב"ל, לא משולמות במזומן
     phone_expense: float = Field(0, ge=0)         # הוצאה חודשית על רט"ן שהמעסיק משלם
@@ -495,6 +498,8 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
     pension_base = base + extras_pension \
         + (ot if p.pension_include_ot else Decimal(0)) \
         + (Decimal(str(p.bonus)) if p.pension_include_bonus else Decimal(0))
+    if p.pension_base_override is not None:
+        pension_base = Decimal(str(p.pension_base_override))
     ded = deductions.month_deductions(p.fixed_deductions, p.year, p.month)
     other_total = Decimal(str(p.other_deductions)) + ded["amount"]
     benefits = {}
@@ -519,6 +524,8 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
         # פקודת מס הכנסה סעיף 3(ה3): הפקדת מעסיק מעל שיעור x min(משכורת, תקרה) נחשבת הכנסת עבודה של העובד
         benefits["הפקדת מעסיק לקרן השתלמות מעל התקרה"] = (
             (sf_salary - STUDY_FUND_CEILING) * Decimal(str(p.employer_study_fund_rate))).quantize(Decimal("0.01"))
+    if p.imputation:
+        benefits["זקיפה ידנית (כפי שבתלוש)"] = Decimal(str(p.imputation))
     noncash = sum(benefits.values(), Decimal(0))
     gross = cash_gross + noncash          # ברוטו למס ולביטוח לאומי כולל ההטבות
     taxable = gross - Decimal(str(p.tax_exempt))
@@ -568,6 +575,11 @@ def compute(p: PaystubIn, db: Session, company_id: str) -> dict:
         flags.append("סכום פטור ממס: ביטוח לאומי ובריאות חושבו על הברוטו המלא. לפי חוזר ביטוח לאומי 1460 (21.2.2019, btl.gov.il) "
                      "פטורים מדמי ביטוח רק הרכיבים שברשימת החוזר (למשל החזר הוצאות לפי קבלות); רכיב אחר דורש אישור מראש ובכתב. "
                      "הפטור לא ממומש בחישוב: לבדוק ולטפל ידנית")
+    if p.pension_base_override is not None:
+        flags.append(f"בסיס פנסיה והשתלמות הוזן ידנית: {p.pension_base_override:.2f} ₪ (כפי שבתלוש), במקום השכר ששולם. לאמת מול חשבת שכר")
+    if p.imputation:
+        flags.append(f"זקיפה ידנית {p.imputation:+.2f} ₪ (כפי שבתלוש): נוספה לשכר החייב במס ולבסיס ביטוח לאומי ובריאות, ולא לנטו. "
+                     "הסכום הוזן ידנית עפ\"י התלוש ולא חושב לפי חוק: לאמת מול חשבת שכר")
     if p.month > 1 and eligibility.is_start_month(p.start_date, p.year, p.month) and p.prev_cum_taxable is None:
         flags.append("חודש תחילת העבודה: המצטבר מהחודשים הקודמים הוגדר אפס. לוודא בטופס 101 שלא הייתה הכנסה מתחילת השנה עד תחילת העבודה")
     if ot > 0 or p.bonus > 0:
@@ -2103,6 +2115,58 @@ def retro_report(company_id: str, employee_id: str, year: int = Query(..., ge=20
             "note": "חודשים ברשימה חושבו לפני התיקון ונשענים על מצטבר ישן: יש לחשבם מחדש ולאשר"}
 
 
+class YM(BaseModel):
+    year: int = Field(..., ge=2000, le=2100)
+    month: int = Field(..., ge=1, le=12)
+
+
+class MaternityLeaveIn(BaseModel):
+    leave_start: YM                                   # חודש היציאה לחופשה
+    expected_return: YM                               # חודש החזרה הצפוי (החודש הראשון בעבודה)
+    pregnancy_start: Optional[YM] = None              # תחילת ההיריון (בקירוב), לבדיקת חובת ההפקדה בחוק
+    employed_throughout_pregnancy: Optional[bool] = None
+    benefit_end: Optional[datetime.date] = None       # היום האחרון של דמי הלידה, ממכתב הביטוח הלאומי
+    daily_rate: Optional[float] = Field(None, gt=0)   # שכר יומי (הפקדה מרצון בלי חובה בחוק)
+    insured_history: List[dict] = Field(default_factory=list, max_length=36)   # [{"year","month","insured_wage"}]
+    insured_wage_override: Optional[float] = Field(None, ge=0)
+    no_deposit_months: List[YM] = Field(default_factory=list, max_length=24)   # חודשים שבהם המעסיק לא הפקיד בפועל
+
+
+@app.post("/companies/{company_id}/employees/{employee_id}/maternity-leave/propose")
+def maternity_leave_propose(company_id: str, employee_id: str, body: MaternityLeaveIn,
+                            user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """הצעה (לא שמירה) לחודשי חופשת לידה: זקיפה, בסיס פנסיה ומקדמה. כל ערך הוא הצעה לאישור חשבת שכר או MANUAL."""
+    require_company(company_id, user, db, "read")
+    emp, d = _emp_row(db, company_id, employee_id)
+    start = d.get("start_date")
+    emp_start = None
+    if start:
+        sd = datetime.date.fromisoformat(str(start))
+        emp_start = (sd.year, sd.month)
+    preg = (body.pregnancy_start.year, body.pregnancy_start.month) if body.pregnancy_start else None
+    entitled = maternity_leave.entitled_by_law(emp_start, preg, body.employed_throughout_pregnancy)
+    try:
+        res = maternity_leave.propose_leave(
+            body.insured_history, (body.leave_start.year, body.leave_start.month),
+            (body.expected_return.year, body.expected_return.month),
+            employer_pension_rate=d.get("employer_pension_rate", 0.065),
+            employer_severance_rate=d.get("employer_severance_rate", 0.06),
+            employer_study_fund_rate=d.get("employer_study_fund_rate", 0),
+            employee_pension_rate=d.get("pension_employee_rate", 0.06),
+            employee_study_fund_rate=d.get("study_fund_employee_rate", 0),
+            insured_wage_override=body.insured_wage_override, entitled=entitled,
+            benefit_end=body.benefit_end, daily_rate=body.daily_rate,
+            no_deposit_months={(x.year, x.month) for x in body.no_deposit_months})
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    audit(db, user.id, company_id, "maternity_propose", "employee", emp.id, f"months={len(res['months'])}")
+    db.commit()
+    out = json.loads(json.dumps(res, default=lambda x: float(x) if isinstance(x, Decimal) else str(x)))
+    out["entitled_by_law"] = entitled
+    out["note"] = "הצעה בלבד: לא נשמר דבר. כל חודש מסומן לאישור חשבת שכר, וחלקים ללא מקור רשמי מסומנים כידניים"
+    return out
+
+
 class PayslipIn(BaseModel):
     year: int = Field(..., ge=2000, le=2100)
     month: int = Field(..., ge=1, le=12)
@@ -2697,6 +2761,8 @@ COLUMN_MAP = {
     "year": ["year", "שנה"],
     "month": ["month", "חודש"],
     "tax_exempt": ["tax_exempt", "פטור ממס", "החזר הוצאות פטור"],
+    "imputation": ["imputation", "זקיפה", "זקיפה ידנית"],
+    "pension_base_override": ["pension_base_override", "בסיס פנסיה", "שכר מבוטח"],
     "pension_employee_rate": ["pension_employee_rate", "אחוז פנסיה עובד"],
     "study_fund_employee_rate": ["study_fund_employee_rate", "אחוז קרן השתלמות עובד"],
     "life_insurance": ["life_insurance", "ביטוח חיים"],
@@ -3266,6 +3332,8 @@ async def upload_excel(
                 year=int(pick(row, "year", 0)),
                 month=int(pick(row, "month", 0)),
                 tax_exempt=float(pick(row, "tax_exempt", 0)),
+                imputation=float(pick(row, "imputation", 0)),
+                pension_base_override=(float(pick(row, "pension_base_override")) if pick(row, "pension_base_override") is not None else None),
                 pension_employee_rate=_req_pension,
                 study_fund_employee_rate=float(pick(row, "study_fund_employee_rate", 0)),
                 life_insurance=float(pick(row, "life_insurance", 0)),
@@ -3407,6 +3475,8 @@ async def upload_excel_card(
                 ot_hours_150=float(pick(row, "ot_hours_150", 0)),
                 bonus=float(pick(row, "bonus", 0)),
                 tax_exempt=float(pick(row, "tax_exempt", 0)),
+                imputation=float(pick(row, "imputation", 0)),
+                pension_base_override=(float(pick(row, "pension_base_override")) if pick(row, "pension_base_override") is not None else None),
                 other_deductions=float(pick(row, "other_deductions", 0)),
                 base_salary=float(base) if base is not None else None,
                 worked=_txt(pick(row, "worked")), vacation=_txt(pick(row, "vacation")),
