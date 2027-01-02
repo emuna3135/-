@@ -28,6 +28,7 @@
    - 1.1.2027 13:20 (ריצה מתוזמנת): ניסיון נוסף לקרוא את btl.gov.il/Insurance/Rates ואת gov.il/he/departments/topics/tax-table-and-rates נחסם שוב (PROVENANCE_REQUIRED, הבקשה לא נענתה). לא הוזן דבר ל-params.py. הסעיף נשאר פתוח; נדרשת הרשאת קריאה לשני הדפים או קריאה ידנית.
    - 2.1.2027 (ריצה מתוזמנת): ניסיון נוסף לקרוא את שני הדפים (btl.gov.il/Insurance/Rates ו-gov.il tax-table-and-rates) נחסם שוב (PROVENANCE_REQUIRED, בקשת ההרשאה לא נענתה). לא הוזן דבר ל-params.py; הסעיף נשאר פתוח. נדרש: אישור קריאה לדפים אלה או קריאה ידנית של ערכי 2027.
    - 2.1.2027 12:20 (ריצה מתוזמנת): קריאה נוספת של btl.gov.il/Insurance/Rates ושל gov.il tax-table-and-rates נחסמה שוב (PROVENANCE_REQUIRED, בקשת ההרשאה לא נענתה). לא הוזן דבר ל-params.py; הסעיף נשאר פתוח.
+   - 2.1.2027 15:20 (ריצה מתוזמנת): קריאת btl.gov.il/Insurance/Rates/Pages/default.aspx נחסמה שוב (PROVENANCE_REQUIRED, בקשת ההרשאה לא נענתה). לא הוזן דבר ל-params.py; הסעיף נשאר פתוח. נדרש: אישור קריאה לדומיין btl.gov.il ו-gov.il או קריאה ידנית של ערכי 2027.
 
 ## ממתין לבעלים
 - XSD, אקסל הוראות ו-XML לדוגמה של טופס 161.
